@@ -17,7 +17,9 @@ from urllib.parse import urlparse
 from dotenv import load_dotenv
 from schema import Scene
 from geometry import validate
-from one_shot import design
+from one_shot import design, interpret
+from intent import DesignBrief
+from planner import compile_brief
 from provider_errors import rate_limit_message
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT.parent / '.env')
@@ -75,8 +77,8 @@ def run_job(job_id, kind, payload):
     packet = None
     try:
         with WORKER:
-            job_update(job_id, status='running', message='Groq is interpreting the room brief…' if kind == 'design' else 'Blender is preparing the scene…')
-            if kind == 'design':
+            if kind in ('design', 'interpret'):
+                job_update(job_id, status='running', message='AI is reading your brief…')
                 prompt = payload.get('prompt', '').strip()
                 if not prompt or len(prompt) > 10000:
                     raise ValueError('Enter a brief between 1 and 10,000 characters.')
@@ -84,14 +86,34 @@ def run_job(job_id, kind, payload):
                 if previous is not None:
                     # A failed layout may be explicitly submitted for repair.
                     previous = Scene.model_validate(previous).model_dump()
-                reply = design(prompt, previous, bool(previous), os.getenv('GROQ_API_KEY'), os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'))
+                language_hint = payload.get('language_hint')
+                if kind == 'interpret':
+                    reply = interpret(prompt, previous, bool(previous), os.getenv('GROQ_API_KEY'), os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), language_hint=language_hint)
+                    packet = reply.model_dump()
+                    (folder / 'response.json').write_text(json.dumps(packet, indent=2))
+                    if not reply.ready or reply.brief is None:
+                        job_update(job_id, status='needs_input', message=reply.message, packet=packet)
+                        return
+                    (folder / 'brief.json').write_text(json.dumps(packet['brief'], indent=2))
+                    job_update(job_id, status='complete', message=reply.message, packet=packet)
+                    return
+                reply = design(prompt, previous, bool(previous), os.getenv('GROQ_API_KEY'), os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), language_hint=language_hint)
                 packet = reply.model_dump()
                 (folder / 'response.json').write_text(json.dumps(packet, indent=2))
                 if not reply.ready or reply.scene is None:
                     job_update(job_id, status='needs_input', message=reply.message, packet=packet)
                     return
                 scene = checked_scene(packet['scene'])
+            elif kind == 'build-brief':
+                job_update(job_id, status='running', message='Building your confirmed design…')
+                previous = payload.get('previous')
+                if previous is not None:
+                    previous = Scene.model_validate(previous).model_dump()
+                brief = DesignBrief.model_validate(payload.get('brief'))
+                (folder / 'brief.json').write_text(json.dumps(brief.model_dump(mode='json'), indent=2))
+                scene = checked_scene(compile_brief(brief, previous))
             else:
+                job_update(job_id, status='running', message='Blender is preparing the scene…')
                 scene = checked_scene(payload.get('scene'))
                 packet = None
             edits = checked_edits(payload.get('edits', {}))
@@ -146,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == '/api/config':
-            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b')})
+            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 2, 'features': ['interpret', 'build-brief']})
         if path.startswith('/api/jobs/'):
             with LOCK:
                 job = copy.deepcopy(JOBS.get(path.rsplit('/', 1)[-1]))
@@ -185,11 +207,13 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise ValueError('Expected JSON object')
-            kind = {'/api/design': 'design', '/api/build': 'build', '/api/render': 'render'}.get(urlparse(self.path).path)
+            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/build-brief': 'build-brief', '/api/build': 'build', '/api/render': 'render'}.get(urlparse(self.path).path)
             if not kind:
                 return self.send_error(404)
-            if kind != 'design':
+            if kind in ('build', 'render'):
                 checked_scene(payload.get('scene'))
+            if kind == 'build-brief':
+                DesignBrief.model_validate(payload.get('brief'))
             checked_edits(payload.get('edits', {}))
             with LOCK:
                 if any((j['status'] in ('queued', 'running') for j in JOBS.values())):

@@ -20,7 +20,12 @@ const state = {
   future: [],
   loadSerial: 0,
   dirty: false,
-  lastPrompt: ''
+  lastPrompt: '',
+  phase: 'landing',
+  pendingBrief: null,
+  pendingPrevious: null,
+  pendingPrompt: '',
+  lastBrief: null
 };
 const viewport = $('viewport');
 let renderer;
@@ -665,18 +670,27 @@ async function api(path, payload) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Studio-Token': state.config.token
+      'X-Studio-Token': state.config?.token || ''
     },
     body: JSON.stringify(payload)
   });
-  const data = await res.json();
+  const text = await res.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch (e) {
+    if (res.status === 404) throw new Error('Purana server chal raha hai — naye endpoints available nahi. Terminal mein Ctrl+C karke ./realistic-studio/run.sh --port 8504 chalayein.');
+    throw new Error(`Server ne JSON ke bajaye ${res.status} response diya. Server restart karein.`);
+  }
   if (! res.ok) throw new Error(data.message || 'Request failed');
   return data;
 }
 function setBusy(busy, button) {
   state.busy = busy;
-  for (const id of['generate', 'demo', 'multi-demo', 'detail-demo', 'render', 'export-glb', 'export-blend', 'open', 'rebuild-interior', 'enter-room', 'normal-view']) $(id).disabled = busy;
-  $('empty-demo').disabled = busy;
+  for (const id of['render', 'export-glb', 'export-blend', 'open', 'rebuild-interior', 'enter-room', 'normal-view', 'chat-send', 'load-example', 'start']) {
+    const el = $(id);
+    if (el) el.disabled = busy;
+  }
   document.querySelectorAll('button.busy').forEach(b => b.classList.remove('busy'));
   if (busy && button) button.classList.add('busy');
 }
@@ -707,162 +721,497 @@ async function job(kind, payload, button) {
     setBusy(false);
   }
 }
-function describeScene(packet) {
-  const s = state.scene;
-  if (! s) return;
-  $('design-details').replaceChildren();
-  for (const text of[`${s.width.toFixed(2)} × ${s.depth.toFixed(2)} m footprint`, `${s.storeys||1} floors · ${s.rooms.length+(s.upper_floors||[]).reduce((n,f)=>n+f.rooms.length,0)} rooms · ${s.site?.parking?.length||0} parking bays${s.site?.park?' · park':''}${s.site?.pool?' · swimming pool':''}`, ...(packet?.assumptions ||[]), ...(packet?.unsupported ||[]).map(t => 'Unsupported: ' + t)]) {
-    const p = document.createElement('p');
-    p.textContent = text;
-    $('design-details').append(p);
+function showStudio() {
+  $('landing').hidden = true;
+  $('studio').hidden = false;
+  document.body.classList.add('in-studio');
+  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+}
+function addBubble(role, content) {
+  const log = $('chat-log');
+  const empty = log.querySelector('.chat-empty');
+  if (empty) empty.remove();
+  const message = document.createElement('div');
+  message.className = `chat-msg ${role}`;
+  if (role !== 'system') {
+    const who = document.createElement('span');
+    who.className = 'chat-who';
+    who.textContent = role === 'user' ? 'You' : role === 'error' ? 'Problem' : 'FORM AI';
+    message.append(who);
+  }
+  const body = document.createElement('div');
+  body.className = 'chat-body';
+  if (typeof content === 'string') body.textContent = content;
+  else body.append(content);
+  message.append(body);
+  log.append(message);
+  log.scrollTop = log.scrollHeight;
+  return message;
+}
+function addTyping(text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-typing';
+  const dots = document.createElement('span');
+  dots.className = 'typing-dots';
+  dots.innerHTML = '<i></i><i></i><i></i>';
+  const label = document.createElement('span');
+  label.textContent = text;
+  wrap.append(dots, label);
+  return addBubble('ai', wrap);
+}
+function briefSummary(packet) {
+  const lines = [];
+  const b = packet?.brief;
+  if (packet?.message) lines.push(packet.message);
+  if (b) {
+    lines.push('');
+    lines.push(`Footprint: ${b.width} × ${b.depth} m · ${b.storeys} ${b.storeys === 1 ? 'floor' : 'floors'} · ${b.shape} shape`);
+    const rooms = list => list.map(r => `${r.name} (${r.target_area} m²)`).join(', ');
+    lines.push(`Ground floor: ${rooms(b.rooms)}`);
+    for (const group of b.upper_floors || []) {
+      lines.push(`Floors ${group.levels.map(level => level + 1).join(', ')}: ${rooms(group.rooms)}`);
+    }
+    if (b.lift) lines.push('Lift: yes');
+    if (b.interior_style) lines.push(`Interior style: ${b.interior_style}`);
+    if (b.site) {
+      const site = [];
+      if (b.site.parking_spaces) site.push(`${b.site.parking_spaces} parking`);
+      if (b.site.pool_width) site.push(`pool ${b.site.pool_width} × ${b.site.pool_depth} m`);
+      if (b.site.park_area) site.push('park');
+      if (site.length) lines.push(`Site: ${site.join(', ')}`);
+    }
+  }
+  if (packet?.assumptions?.length) {
+    lines.push('');
+    lines.push('Notes:');
+    packet.assumptions.forEach(text => lines.push('• ' + text));
+  }
+  if (packet?.unsupported?.length) {
+    lines.push('');
+    lines.push('Unsupported:');
+    packet.unsupported.forEach(text => lines.push('• ' + text));
+  }
+  return lines.join('\n');
+}
+function designExplanation(scene, brief) {
+  const card = document.createElement('section');
+  card.className = 'design-explanation';
+  const heading = document.createElement('div');
+  heading.className = 'explanation-heading';
+  heading.innerHTML = '<span class="explanation-icon">⌂</span><div><strong>Design walkthrough</strong><small>Generated scene ka breakdown</small></div>';
+  card.append(heading);
+
+  const stats = document.createElement('div');
+  stats.className = 'explanation-stats';
+  for (const [icon, label, value] of [
+    ['▱', 'Footprint', `${scene.width} × ${scene.depth} m`],
+    ['▦', 'Floors', `${scene.storeys}`],
+    ['⌖', 'Form', `${scene.shape || 'Custom'}${scene.shape === 'L' ? ' · ' + (scene.courtyard_corner || 'rear-right') : ''}`]
+  ]) {
+    const stat = document.createElement('div');
+    stat.className = 'explanation-stat';
+    stat.innerHTML = `<span class="explanation-icon">${icon}</span><small>${label}</small><strong></strong>`;
+    stat.querySelector('strong').textContent = value;
+    stats.append(stat);
+  }
+  card.append(stats);
+
+  const floorLayouts = [{name: 'Ground floor', rooms: scene.rooms, furniture: scene.furniture}];
+  for (const floor of scene.upper_floors || []) {
+    floorLayouts.push({name: floor.name || `Floor ${floor.level + 1}`, rooms: floor.rooms, furniture: floor.furniture});
+  }
+  for (const floor of floorLayouts) {
+    const section = document.createElement('section');
+    section.className = 'explanation-section';
+    const title = document.createElement('h4');
+    const floorIcon = document.createElement('span');
+    floorIcon.className = 'explanation-icon';
+    floorIcon.textContent = '▤';
+    title.append(floorIcon, document.createTextNode(`${floor.name} · ${(floor.rooms || []).length} spaces`));
+    section.append(title);
+    const table = document.createElement('table');
+    table.className = 'explanation-table';
+    table.innerHTML = '<thead><tr><th>Space</th><th>Size</th><th>Furnishing</th></tr></thead>';
+    const body = document.createElement('tbody');
+    for (const room of floor.rooms || []) {
+      const area = room.width * room.depth;
+      const furnishings = (floor.furniture || [])
+        .filter(item => item.room_id === room.id)
+        .reduce((counts, item) => {
+          counts[item.kind] = (counts[item.kind] || 0) + 1;
+          return counts;
+        }, {});
+      const furnitureText = Object.entries(furnishings)
+        .map(([kind, count]) => `${count > 1 ? `${count}× ` : ''}${kind.replaceAll('_', ' ')}`)
+        .join(' · ');
+      const row = document.createElement('tr');
+      const name = document.createElement('th');
+      name.scope = 'row';
+      name.textContent = room.name;
+      const size = document.createElement('td');
+      size.textContent = `${room.width} × ${room.depth} m`;
+      const areaLabel = document.createElement('small');
+      areaLabel.textContent = `${area.toFixed(1)} m²`;
+      size.append(document.createElement('br'), areaLabel);
+      const furnishing = document.createElement('td');
+      furnishing.textContent = furnitureText || '—';
+      row.append(name, size, furnishing);
+      body.append(row);
+    }
+    table.append(body);
+    section.append(table);
+    card.append(section);
+  }
+
+  if (brief?.rooms?.length) {
+    const attached = brief.rooms.filter(room => room.kind === 'bathroom' && room.attached_to);
+    if (attached.length) {
+      const roomNames = new Map(brief.rooms.map(room => [room.id, room.name]));
+      const section = document.createElement('section');
+      section.className = 'explanation-section';
+      const title = document.createElement('h4');
+      title.innerHTML = '<span class="explanation-icon">♨</span>Attached bathrooms';
+      const list = document.createElement('ul');
+      for (const room of attached) {
+        const item = document.createElement('li');
+        item.textContent = `${room.name} → ${roomNames.get(room.attached_to) || room.attached_to}`;
+        list.append(item);
+      }
+      section.append(title, list);
+      card.append(section);
+    }
+  }
+
+  if (scene.site) {
+    const site = scene.site;
+    const section = document.createElement('section');
+    section.className = 'explanation-section';
+    const title = document.createElement('h4');
+    title.innerHTML = '<span class="explanation-icon">◈</span>Plot & outdoor';
+    const detail = document.createElement('p');
+    detail.textContent = `${site.width} × ${site.depth} m plot${site.pool ? ` · Pool ${site.pool.width} × ${site.pool.depth} m` : ''}${site.park ? ` · Landscaped area ${Math.round(site.park.width * site.park.depth)} m²` : ''}${site.parking?.length ? ` · ${site.parking.length} parking bays` : ''}.`;
+    section.append(title, detail);
+    card.append(section);
+  }
+
+  const architecture = scene.architecture;
+  if (architecture) {
+    const details = [
+      ['Entrance', `${architecture.entrance_style} · porch ${architecture.porch_width} × ${architecture.porch_depth} m`],
+      ['Facade & roof', `${architecture.parapet_profile} parapet · ${architecture.roof_overhang} m overhang${architecture.facade_panels ? ' · facade panels' : ''}`],
+      ['Screens & courtyard', `${architecture.screens ? `${architecture.screen_spacing} m screen spacing` : 'No screens'} · ${architecture.pergola ? 'pergola included' : 'no pergola'}`],
+      ['Windows', `ratio ${architecture.window_ratio} · height ${architecture.window_height} m · sill ${architecture.window_sill} m`]
+    ];
+    const section = document.createElement('section');
+    section.className = 'explanation-section';
+    const title = document.createElement('h4');
+    title.innerHTML = '<span class="explanation-icon">▧</span>Architecture';
+    const list = document.createElement('dl');
+    for (const [label, value] of details) {
+      const term = document.createElement('dt');
+      term.textContent = label;
+      const description = document.createElement('dd');
+      description.textContent = value;
+      list.append(term, description);
+    }
+    section.append(title, list);
+    card.append(section);
+  }
+
+  const finishes = [];
+  for (const [scope, palette] of [['Whole-building palette', scene.materials], ...floorLayouts.flatMap(floor => (floor.rooms || []).map(room => [room.name, room.materials]))]) {
+    if (!palette) continue;
+    for (const [role, material] of Object.entries(palette)) {
+      if (material?.finish) finishes.push(`${scope} — ${role}: ${material.finish}`);
+    }
+  }
+  if (finishes.length) {
+    const section = document.createElement('section');
+    section.className = 'explanation-section';
+    const title = document.createElement('h4');
+    title.innerHTML = '<span class="explanation-icon">◉</span>Material finishes';
+    const list = document.createElement('ul');
+    for (const finish of finishes) {
+      const item = document.createElement('li');
+      item.textContent = finish;
+      list.append(item);
+    }
+    section.append(title, list);
+    card.append(section);
+  }
+  const validation = document.createElement('div');
+  validation.className = 'explanation-validation';
+  validation.innerHTML = '<span class="explanation-icon">✓</span><span>Scene local geometry validation pass karke export hui.</span>';
+  card.append(validation);
+  return card;
+}
+function addInterpretation(packet, previous) {
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-summary';
+  const text = document.createElement('div');
+  text.className = 'summary-text';
+  text.textContent = briefSummary(packet);
+  wrap.append(text);
+  if (packet?.brief) {
+    const actions = document.createElement('div');
+    actions.className = 'chat-actions';
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'primary';
+    confirm.textContent = previous ? 'Haan, changes apply karo' : 'Haan, start kardo';
+    confirm.onclick = () => confirmBuild(packet.brief, previous, confirm);
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'quiet';
+    edit.textContent = 'Requirements badlein';
+    edit.onclick = () => {
+      state.pendingBrief = null;
+      state.phase = 'editing';
+      $('chat-input').value = state.pendingPrompt;
+      $('chat-input').focus();
+    };
+    actions.append(confirm, edit);
+    wrap.append(actions);
+  }
+  addBubble('ai', wrap);
+}
+function addLayoutSuggestions(message) {
+  const card = document.createElement('div');
+  card.className = 'layout-suggestions';
+  const heading = document.createElement('strong');
+  heading.textContent = 'Is layout ko fit karne ke liye aap kya prefer karenge?';
+  const explanation = document.createElement('p');
+  explanation.textContent = 'Current footprint mein requested minimum room sizes fit nahi huay. Main koi room chhota ya requirement remove nahi karunga. Aap option chunein; build se pehle updated brief confirm karenge.';
+  const detail = document.createElement('p');
+  detail.className = 'suggestion-detail';
+  detail.textContent = message;
+  const options = document.createElement('div');
+  options.className = 'suggestion-options';
+  const choices = [
+    ['A', 'Footprint barhayein', 'Tamam rooms aur minimum sizes rakhein; building envelope bara karein.', 'Recommended: Keep every requested room and minimum size. Increase the building footprint and calculate a larger plot; keep the L shape and courtyard unless another change is necessary. Suggest a feasible envelope before asking me to confirm.'],
+    ['B', 'Minimum sizes adjust karein', 'Footprint same rakhein; sirf meri batayi hui rooms ki minimums revise karein.', 'Keep the current footprint, rooms, and L-shaped layout. Ask me which specific room minimum_area or minimum_width values I want to reduce; do not reduce any minimum without my explicit values.'],
+    ['C', 'Layout alternative dekhein', 'Room sizes rakhein; courtyard orientation ya building shape ka alternative suggest karein.', 'Keep all required rooms and minimum sizes. Propose a different feasible building shape or courtyard orientation within the current footprint, and explain any trade-off before asking me to confirm. Do not silently change room requirements.']
+  ];
+  for (const [letter, title, caption, prompt] of choices) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `suggestion-option${letter === 'A' ? ' recommended' : ''}`;
+    const key = document.createElement('span');
+    key.className = 'suggestion-key';
+    key.textContent = letter;
+    const copy = document.createElement('span');
+    copy.className = 'suggestion-copy';
+    const label = document.createElement('strong');
+    label.textContent = `${title}${letter === 'A' ? ' · Recommended' : ''}`;
+    const sub = document.createElement('small');
+    sub.textContent = caption;
+    copy.append(label, sub);
+    button.append(key, copy);
+    button.onclick = () => {
+      button.disabled = true;
+      options.querySelectorAll('button').forEach(item => item.disabled = true);
+      submitPrompt(prompt);
+    };
+    options.append(button);
+  }
+  const custom = document.createElement('button');
+  custom.type = 'button';
+  custom.className = 'suggestion-custom';
+  custom.textContent = 'D  Apna solution type karein';
+  custom.onclick = () => {
+    $('chat-input').placeholder = 'Apni preferred footprint ya room size changes likhein…';
+    $('chat-input').focus();
+  };
+  options.append(custom);
+  card.append(heading, explanation, detail, options);
+  addBubble('ai', card);
+}
+async function runJob(kind, payload, onStatus) {
+  const created = await api('/api/' + kind, payload);
+  for (; ;) {
+    await new Promise(r => setTimeout(r, 1200));
+    const result = await (await fetch('/api/jobs/' + created.id)).json();
+    if (onStatus) onStatus(result);
+    $('status').textContent = result.message || result.status;
+    if (['complete', 'failed', 'needs_input'].includes(result.status)) return result;
+  }
+}
+async function adoptScene(result) {
+  state.source = 'groq';
+  state.scene = result.scene;
+  state.edits = {};
+  state.history = [];
+  state.future = [];
+  state.base = '/output/' + result.id;
+  state.view = 'exterior';
+  state.floor = 'all';
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === 'exterior'));
+  await loadModel();
+  dirty();
+}
+async function interpretPrompt(prompt, previous) {
+  if (state.busy) return;
+  if (!state.config) {
+    addBubble('error', 'Local backend unavailable. Server start karke page refresh karein.');
+    return;
+  }
+  if ((state.config.api_version || 1) < 2) {
+    addBubble('error', 'Server purana chal raha hai. Us terminal mein Ctrl+C karke `./realistic-studio/run.sh --port 8504` chalayein, phir page refresh karein.');
+    return;
+  }
+  if (!state.config.groq) {
+    addBubble('error', 'GROQ_API_KEY missing hai. Parent .env mein set karke server restart karein.');
+    return;
+  }
+  state.lastPrompt = prompt;
+  state.pendingPrompt = prompt;
+  state.pendingPrevious = previous || null;
+  state.pendingBrief = null;
+  state.phase = 'interpreting';
+  setBusy(true, $('chat-send'));
+  const typing = addTyping(previous ? 'Changes samajh raha hoon…' : 'Requirements padh raha hoon…');
+  try {
+    const result = await runJob('interpret', {
+      prompt,
+      previous: previous || null,
+      language_hint: "Ignore any earlier language rule. Write the reply message in the same language and script as the user's latest requirements."
+    });
+    typing.remove();
+    if (result.status === 'needs_input') {
+      state.phase = 'clarify';
+      addBubble('ai', result.message || 'Mazeed tafseel chahiye.');
+      return;
+    }
+    if (result.status !== 'complete') {
+      state.phase = state.scene ? 'ready' : 'landing';
+      addBubble('error', result.message || 'AI interpretation failed.');
+      return;
+    }
+    state.pendingBrief = result.packet?.brief || null;
+    state.phase = state.pendingBrief ? 'awaiting_confirm' : 'clarify';
+    addInterpretation(result.packet, previous);
+  } catch (e) {
+    typing.remove();
+    state.phase = state.scene ? 'ready' : 'landing';
+    addBubble('error', e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+async function confirmBuild(brief, previous, button) {
+  if (state.busy) return;
+  addBubble('user', previous ? 'Haan, changes apply karo.' : 'Haan, start kardo.');
+  state.phase = 'building';
+  state.pendingBrief = null;
+  setBusy(true, button);
+  const typing = addTyping('Design build ho rahi hai — Blender model bana raha hai…');
+  try {
+    const result = await runJob('build-brief', { brief, previous: previous || null });
+    typing.remove();
+    if (result.status !== 'complete') {
+      if (result.message?.includes('Local planner could not fit this brief')) {
+        state.phase = 'clarify';
+        addLayoutSuggestions(result.message);
+        return;
+      }
+      state.phase = 'awaiting_confirm';
+      state.pendingBrief = brief;
+      state.pendingPrevious = previous || null;
+      addBubble('error', result.message || 'Build failed.');
+      return;
+    }
+    await adoptScene(result);
+    state.lastBrief = clone(brief);
+    state.phase = 'ready';
+    state.pendingPrevious = null;
+    const completion = document.createElement('div');
+    completion.className = 'design-completion';
+    completion.append(
+      designExplanation(state.scene, state.lastBrief),
+      document.createTextNode(previous ? 'Changes apply ho gaye. Aur koi tabdeeli? Chat mein likhein.' : 'Design ready hai! Ab chat mein changes likh sakte hain.')
+    );
+    addBubble('ai', completion);
+  } catch (e) {
+    typing.remove();
+    state.phase = 'awaiting_confirm';
+    state.pendingBrief = brief;
+    state.pendingPrevious = previous || null;
+    addBubble('error', e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+async function submitPrompt(text) {
+  if (!text || state.busy) return;
+  showStudio();
+  addBubble('user', text);
+  if (state.pendingBrief) {
+    const combined = state.pendingPrompt ? `${state.pendingPrompt}\nAdditional requirements: ${text}` : text;
+    await interpretPrompt(combined, state.pendingPrevious);
+  } else if (state.phase === 'editing') {
+    await interpretPrompt(text, state.pendingPrevious);
+  } else if (state.phase === 'clarify') {
+    const combined = state.pendingPrompt ? `${state.pendingPrompt}\nClarification: ${text}` : text;
+    await interpretPrompt(combined, state.pendingPrevious);
+  } else if (state.scene && state.phase === 'ready') {
+    await interpretPrompt(text, state.scene);
+  } else {
+    await interpretPrompt(text, state.pendingPrevious || null);
   }
 }
 async function demo() {
   if (state.busy) return;
+  showStudio();
+  state.busy = true;
+  addBubble('system', 'Example residence load ho rahi hai (koi AI call nahi)…');
   try {
     state.scene = await(await fetch('/api/demo')).json();
     state.edits = {};
-    state.history =[];
-    state.future =[];
-    state.source='example';
+    state.history = [];
+    state.future = [];
+    state.source = 'example';
     state.base = '/output/example';
     state.view = 'exterior';
+    state.floor = 'all';
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === 'exterior'));
-    describeScene();
     await loadModel();
     state.dirty = false;
     $('dirty').style.color = '#69736b';
+    state.phase = 'ready';
+    state.pendingBrief = null;
+    state.pendingPrevious = null;
+    state.lastBrief = null;
+    const completion = document.createElement('div');
+    completion.className = 'design-completion';
+    completion.append(designExplanation(state.scene, null), document.createTextNode('Ye example residence load ho gayi hai. Ab aap chat mein changes likh sakte hain.'));
+    addBubble('ai', completion);
   } catch (e) {
-    notice(e.message, true);
+    addBubble('error', e.message);
+  } finally {
+    state.busy = false;
   }
 }
-function guidedRequirements() {
-  const widthInput = Number($('building-width').value);
-  const depthInput = Number($('building-depth').value);
-  const unit = $('building-unit').value;
-  const scale = unit === 'ft' ? 0.3048 : 1;
-  const enteredWidth = widthInput * scale;
-  const enteredDepth = depthInput * scale;
-  const floors = Number($('floor-count').value);
-  if (!Number.isFinite(enteredWidth) || !Number.isFinite(enteredDepth) || !widthInput || !depthInput) {
-    throw new Error('Enter both dimensions.');
-  }
-  if (!Number.isInteger(floors) || floors < 1 || floors > 60) {
-    throw new Error('Enter a whole number of floors between 1 and 60.');
-  }
-  const width = enteredWidth;
-  const depth = enteredDepth;
-  const layout = $('floor-layout').value;
-  const readProgram = prefix => {
-    const items = [];
-    let roomCount = 0;
-    const count = key => {
-      const input = $(`${prefix}-${key}`);
-      const value = Number(input.value);
-      if (!Number.isInteger(value) || value < 0 || value > 20) {
-        throw new Error(`Room counts must be whole numbers from 0 to 20 (${input.getAttribute('aria-label') || input.parentElement.firstChild.textContent.trim()}).`);
-      }
-      return value;
-    };
-    const categories = [
-      ['bedrooms', 'bedroom'],
-      ['bathrooms', 'shared bathroom'],
-      ['kitchens', 'kitchen'],
-      ['living', 'living room'],
-      ['dining', 'dining room'],
-      ['offices', 'office/study']
-    ];
-    for (const [key, name] of categories) {
-      const amount = count(key);
-      if (!amount) continue;
-      items.push(`${amount} ${name}${amount === 1 ? '' : 's'}`);
-      roomCount += amount;
-    }
-    const other = $(`${prefix}-other-rooms`).value.trim();
-    if (other) {
-      items.push(other);
-      const listed = other.split(',').reduce((total, entry) => {
-        const match = entry.trim().match(/^(\d+)/);
-        return total + (match ? Number(match[1]) : 1);
-      }, 0);
-      roomCount += listed;
-    }
-    if (!items.length) throw new Error('Add at least one room to each floor program.');
-    if (roomCount > 20) throw new Error('The planner supports at most 20 requested rooms per floor.');
-    return { text: items.join(', '), roomCount };
-  };
-  const same = layout === 'same' ? readProgram('same') : null;
-  const ground = layout === 'different' ? readProgram('ground') : null;
-  const upper = layout === 'different' && floors > 1 ? readProgram('upper') : null;
-  if (width < 5 || width > 60 || depth < 5 || depth > 60) {
-    throw new Error('Building width and depth must each be between 5 and 60 metres.');
-  }
-  const sizeLimits = [
-    'For guided mode use practical target/max room areas unless the user gives different size rules: each bedroom 14/18 m², shared bathroom 4.5/6 m², kitchen 10/15 m², living room 22/28 m², dining room 10/12 m², office/study 12/18 m² (target/maximum).',
-    'Set each listed room maximum_area to the stated maximum; do not make a room bigger just to consume unused footprint. Give other named rooms realistic sizes for their function. Do not invent extra rooms. Preserve exact requested counts.'
-  ];
-  const lines = [
-    `Design a ${floors}-storey building with a ${width.toFixed(2)} m × ${depth.toFixed(2)} m BUILDING FOOTPRINT, including exterior walls. These are house dimensions, not plot dimensions.`,
-    layout === 'same'
-      ? `Repeat exactly this room program on every floor: ${same.text}.`
-      : floors > 1
-        ? `Ground floor room program: ${ground.text}. Repeat exactly this program on every upper floor: ${upper.text}.`
-        : `Ground floor room program: ${ground.text}.`,
-    'These are exact counts. Treat bathrooms as shared unless the user explicitly requests an ensuite attached to a named bedroom. Local planning adds aligned stairs and circulation; do not count them as extra user rooms.',
-    ...($('room-size-mode').value === 'typical' ? sizeLimits : ['Use flexible room sizes, but do not enlarge rooms beyond explicitly stated maximum areas.'])
-  ];
-  const mustHave = $('must-have').value.trim();
-  if (mustHave) lines.push(`Must-have size rules and requirements: ${mustHave}.`);
-  const shape = $('plan-shape').value;
-  if (shape) lines.push(`Use a ${shape} plan.`);
-  const lift = $('lift-choice').value;
-  if (lift) lines.push(lift === 'yes' ? 'Include an aligned lift serving every floor.' : 'Do not include a lift.');
-  const siteFeatures = $('site-features').value.trim();
-  if (siteFeatures) lines.push(`Outdoor/site features: ${siteFeatures}.`);
-  const look = $('look-preferences').value.trim();
-  if (look) lines.push(`Appearance, colors and materials: ${look}.`);
-  return lines.join('\n');
-}
-$('floor-layout').onchange = () => {
-  const different = $('floor-layout').value === 'different';
-  $('same-floor-program').hidden = different;
-  $('different-floor-program').hidden = !different;
+$('prompt-form').onsubmit = e => {
+  e.preventDefault();
+  const text = $('landing-prompt').value.trim();
+  if (!text) return;
+  $('landing-prompt').value = '';
+  submitPrompt(text);
 };
-$('generate').onclick = async() => {
-  let prompt;
-  try {
-    prompt = $('use-custom-prompt').checked ? $('prompt').value.trim() : guidedRequirements();
-  } catch (e) {
-    notice(e.message, true);
-    return;
-  }
-  if (!prompt) {
-    notice($('use-custom-prompt').checked ? 'Enter your custom prompt first.' : 'Complete the required guided-design answers first.', true);
-    return;
-  }
-  if (! state.config.groq) {
-    notice('GROQ_API_KEY is missing. Add it to the parent .env and restart the server.', true);
-    return;
-  }
-  state.lastPrompt = prompt;
-  const result = await job('design', {
-    prompt,
-    previous: state.source === 'example' ? null : state.scene
-  }, $('generate'));
-  if (! result) return;
-  state.source='groq';
-  state.scene = result.scene;
-  state.edits = {};
-  state.history =[];
-  state.future =[];
-  state.base = '/output/' + result.id;
-  describeScene(result.packet);
-  await loadModel();
-  dirty();
-  notice(result.packet?.message || 'Your building is ready. Select an object to refine it.');
+$('load-example').onclick = () => demo();
+$('chat-form').onsubmit = e => {
+  e.preventDefault();
+  const text = $('chat-input').value.trim();
+  if (!text) return;
+  $('chat-input').value = '';
+  submitPrompt(text);
 };
-$('demo').onclick = demo;
-$('empty-demo').onclick = demo;
+$('chat-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    $('chat-form').requestSubmit();
+  }
+});
 $('views').onclick = e => {
   const b = e.target.closest('[data-view]');
   if (! b || ! state.scene || state.busy) return;
@@ -954,7 +1303,7 @@ $('save').onclick =() => {
     version: 1,
     scene: state.scene,
     edits: state.edits,
-    prompt: state.lastPrompt || $('prompt').value
+    prompt: state.lastPrompt
   }, null, 2), 'form-project.json', 'application/json');
   state.dirty = false;
   $('dirty').style.color = '#69736b';
@@ -979,12 +1328,10 @@ $('file').onchange = async e => {
       state.history =[];
       state.future =[];
       state.base = '/output/' + result.id;
-      if (typeof p.prompt === 'string') {
-        $('prompt').value = p.prompt;
-        state.lastPrompt = p.prompt;
-        $('use-custom-prompt').checked = true;
-      }
-      describeScene();
+      if (typeof p.prompt === 'string') state.lastPrompt = p.prompt;
+      showStudio();
+      state.phase = 'ready';
+      addBubble('system', 'Saved project restore ho gaya.');
       await loadModel();
       notice('Project restored.');
     }
@@ -1111,69 +1458,11 @@ renderer.setAnimationLoop(time => {
 });
 try {
   state.config = await(await fetch('/api/config')).json();
-  $('connection').textContent = `${state.config.groq?'● Groq key loaded':'○ Groq key missing'} · ${state.config.blender?'Blender ready':'Blender missing'}`;
-  await demo();
+  const fresh = (state.config.api_version || 1) >= 2;
+  $('connection').textContent = fresh
+    ? `${state.config.groq?'● Groq key loaded':'○ Groq key missing'} · ${state.config.blender?'Blender ready':'Blender missing'}`
+    : '○ Purana server chal raha hai — terminal mein restart karein';
 } catch (e) {
+  $('connection').textContent = '○ Local backend unavailable';
   notice('Local backend unavailable: ' + e.message, true, true);
 }
-
-$('multi-demo').onclick = async () => {
-  if(state.busy) return;
-  try {
-    const response = await fetch('/api/examples/four-storey');
-    if(!response.ok) throw new Error('Restart the updated server to load the multi-storey example.');
-    const sample = await response.json();
-    let base = sample.model_base;
-    if(!base) {
-      const result = await job('build', {scene: sample.scene, edits: {}}, $('multi-demo'));
-      if(!result) return;
-      base = '/output/' + result.id;
-    }
-    state.source = 'example';
-    state.scene = sample.scene;
-    state.edits = {};
-    state.history = [];
-    state.future = [];
-    state.base = base;
-    state.view = 'exterior';
-    state.floor = 'all';
-    document.querySelectorAll('[data-view]').forEach(button => button.classList.toggle('active',button.dataset.view==='exterior'));
-    describeScene();
-    await loadModel();
-    state.dirty = false;
-    notice('Four-floor example: stairs, lift, gym, 8 parking bays and park. No Groq call.');
-  } catch(error) { notice(error.message, true); }
-};
-
-$('detail-demo').onclick = async () => {
-  if (state.busy) return;
-  try {
-    const response = await fetch('/examples/detail-benchmark.json');
-    if (!response.ok) throw new Error('Detailed room example is unavailable.');
-    const scene = await response.json();
-    const cached = await fetch('/output/detail-benchmark/build-ready.json');
-    let base = '/output/detail-benchmark';
-    if (!cached.ok) {
-      const result = await job('build', {scene, edits:{}}, $('detail-demo'));
-      if (!result) return;
-      base = '/output/' + result.id;
-    }
-    state.scene = scene;
-    state.source = 'example';
-    state.edits = {};
-    state.history = []; state.future = [];
-    state.base = base; state.view = 'interior'; state.floor = '0';
-    for (const id of ['electrical-view','cold-view','hot-view','drain-view','electrical-isolate']) $(id).checked = false;
-    $('construction-view').value = 'finished';
-    $('ceilings-view').checked = true;
-    document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active',b.dataset.view==='interior'));
-    setShading('rendered');
-    describeScene(null);
-    await loadModel({fit:false});
-    $('room-camera').value = 'bedroom';
-    camera.position.set(3.45,1.85,-0.75);
-    controls.target.set(2.1,0.87,-3.0);
-    controls.minDistance = 0.1; controls.update();
-    notice('Detailed bedroom/bathroom example. Explore the sewn cushions, folded duvet, curtain folds and fitted openings. No Groq call.');
-  } catch(error) { notice(error.message,true); }
-};

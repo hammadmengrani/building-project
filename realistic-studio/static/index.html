@@ -9,122 +9,46 @@
       <div class="brand-copy">ARCHITECTURAL STUDIO<small>AI design. Human control.</small>
       </div>
       <div class="project-name">Untitled residence <span id="dirty">●</span>
-      </div><span class="local-tag">LOCAL WORKSPACE</span><a href="/ar/index.html" class="quiet" style="padding:12px;text-decoration:none">◎ Webcam AR</a><button id="save" class="quiet">↓ Save project</button><button id="open" class="quiet">Open</button><input id="file" type="file" accept="application/json" hidden><button id="render" class="primary">◈ Render image</button>
+      </div><span class="local-tag">LOCAL WORKSPACE</span><a href="/ar/index.html" class="quiet" style="padding:12px;text-decoration:none">◎ Webcam AR</a>
+      <div class="studio-actions"><button id="save" class="quiet">↓ Save project</button><button id="open" class="quiet">Open</button><input id="file" type="file" accept="application/json" hidden><button id="render" class="primary">◈ Render image</button>
+      </div>
     </header>
-    <main>
-      <aside class="left-panel">
-        <div class="panel-heading"><span>DESIGN BRIEF</span><span class="step">01 — CREATE</span>
-        </div>
-        <h1>A space,<br>in your words.
+
+    <section id="landing" class="landing">
+      <div class="landing-inner">
+        <p class="landing-eyebrow">ARCHITECTURAL STUDIO</p>
+        <h1>Apna ghar,<br>apne alfaaz mein.
         </h1>
-        <p class="muted">Describe the home. Shape the details.
-        </p>
-        <form id="guided-brief" class="guided-brief" novalidate>
-          <label for="building-width">Building footprint (outer dimensions)</label>
-        <div class="field-row dimensions-row">
-          <input id="building-width" type="number" min="0.1" step="any" placeholder="Width" aria-label="Building width" required>
-            <span class="dimension-by">×</span>
-            <input id="building-depth" type="number" min="0.1" step="any" placeholder="Depth" aria-label="Building depth" required>
-            <select id="building-unit" aria-label="Dimension units"><option value="m">m</option><option value="ft">ft</option></select>
+        <p class="landing-sub">Plot size, floors, rooms aur pasand batayein. AI requirements samjhega, aap confirm karenge, phir 3D design build hogi — aur baad mein chat se changes bhi kar sakte hain.</p>
+        <form id="prompt-form" class="prompt-hero" novalidate>
+          <textarea id="landing-prompt" spellcheck="false" placeholder="Example: Ek do manzila ghar banao, 10 × 12 metre footprint, 2 bedrooms, 1 bathroom aur 1 kitchen. Warm timber floors, sage walls."></textarea>
+          <div class="prompt-hero-actions"><button type="button" id="load-example" class="quiet">◎ Load example</button><button type="submit" id="start" class="primary">Start design <span>↗</span></button>
           </div>
-          <p class="field-hint">Enter the house width and depth, including exterior walls. These are not plot dimensions.</p>
-          <label for="floor-count">How many floors?</label>
-          <input id="floor-count" type="number" min="1" max="60" step="1" placeholder="e.g. 2" required>
-          <label for="floor-layout">Room layout on each floor</label>
-          <select id="floor-layout">
-            <option value="same">Same rooms on every floor</option>
-            <option value="different">Ground floor differs from upper floors</option>
-          </select>
-          <div id="same-floor-program">
-            <label>Exact room counts per floor</label>
-            <div class="room-count-grid" data-program="same">
-              <label for="same-bedrooms">Bedrooms<input id="same-bedrooms" type="number" min="0" max="20" step="1" value="2"></label>
-              <label for="same-bathrooms">Shared bathrooms<input id="same-bathrooms" type="number" min="0" max="20" step="1" value="1"></label>
-              <label for="same-kitchens">Kitchens<input id="same-kitchens" type="number" min="0" max="20" step="1" value="1"></label>
-              <label for="same-living">Living rooms<input id="same-living" type="number" min="0" max="20" step="1" value="0"></label>
-              <label for="same-dining">Dining rooms<input id="same-dining" type="number" min="0" max="20" step="1" value="0"></label>
-              <label for="same-offices">Offices / studies<input id="same-offices" type="number" min="0" max="20" step="1" value="0"></label>
-            </div>
-            <label for="same-other-rooms">Other rooms <span class="field-hint">Optional; include a count, e.g. 1 laundry room</span></label>
-            <input id="same-other-rooms" type="text" placeholder="e.g. 1 storage room">
+          <div id="connection" class="connection">Checking local services…
           </div>
-          <div id="different-floor-program" hidden>
-            <label>Exact ground-floor room counts</label>
-            <div class="room-count-grid" data-program="ground">
-              <label for="ground-bedrooms">Bedrooms<input id="ground-bedrooms" type="number" min="0" max="20" step="1" value="0"></label>
-              <label for="ground-bathrooms">Shared bathrooms<input id="ground-bathrooms" type="number" min="0" max="20" step="1" value="1"></label>
-              <label for="ground-kitchens">Kitchens<input id="ground-kitchens" type="number" min="0" max="20" step="1" value="1"></label>
-              <label for="ground-living">Living rooms<input id="ground-living" type="number" min="0" max="20" step="1" value="1"></label>
-              <label for="ground-dining">Dining rooms<input id="ground-dining" type="number" min="0" max="20" step="1" value="0"></label>
-              <label for="ground-offices">Offices / studies<input id="ground-offices" type="number" min="0" max="20" step="1" value="0"></label>
-            </div>
-            <label for="ground-other-rooms">Other ground-floor rooms <span class="field-hint">Optional; include a count</span></label>
-            <input id="ground-other-rooms" type="text" placeholder="e.g. 1 laundry room">
-            <label>Exact room counts on each upper floor</label>
-            <div class="room-count-grid" data-program="upper">
-              <label for="upper-bedrooms">Bedrooms<input id="upper-bedrooms" type="number" min="0" max="20" step="1" value="2"></label>
-              <label for="upper-bathrooms">Shared bathrooms<input id="upper-bathrooms" type="number" min="0" max="20" step="1" value="1"></label>
-              <label for="upper-kitchens">Kitchens<input id="upper-kitchens" type="number" min="0" max="20" step="1" value="1"></label>
-              <label for="upper-living">Living rooms<input id="upper-living" type="number" min="0" max="20" step="1" value="0"></label>
-              <label for="upper-dining">Dining rooms<input id="upper-dining" type="number" min="0" max="20" step="1" value="0"></label>
-              <label for="upper-offices">Offices / studies<input id="upper-offices" type="number" min="0" max="20" step="1" value="0"></label>
-            </div>
-            <label for="upper-other-rooms">Other upper-floor rooms <span class="field-hint">Optional; include a count</span></label>
-            <input id="upper-other-rooms" type="text" placeholder="e.g. 1 storage room">
-          </div>
-          <label for="room-size-mode">Room size preference</label>
-          <select id="room-size-mode">
-            <option value="typical">Typical, practical room sizes (recommended)</option>
-            <option value="flexible">Flexible sizes; use more of the house</option>
-          </select>
-          <p class="field-hint">Typical mode sets room area limits for guided designs only. Custom prompt mode is not affected.</p>
-          <label for="must-have">Must-have size rules or requirements <span class="field-hint">Optional</span></label>
-          <textarea id="must-have" class="short-textarea" placeholder="Example: bedrooms at least 2.4 m wide; bathroom no larger than 3 m²"></textarea>
-          <details class="guided-options">
-            <summary>Optional preferences</summary>
-            <label for="plan-shape">Building shape</label>
-            <select id="plan-shape">
-              <option value="">No preference</option>
-              <option value="rectangular">Rectangular</option>
-              <option value="L-shaped">L-shaped courtyard</option>
-              <option value="U-shaped">U-shaped courtyard</option>
-            </select>
-            <label for="lift-choice">Lift</label>
-            <select id="lift-choice">
-              <option value="">No preference</option>
-              <option value="yes">Include a lift</option>
-              <option value="no">No lift</option>
-            </select>
-            <label for="site-features">Outdoor features</label>
-            <input id="site-features" type="text" placeholder="e.g. 2 parking spaces, a small garden">
-            <label for="look-preferences">Colors, style or materials</label>
-            <textarea id="look-preferences" class="short-textarea" placeholder="e.g. warm timber floors, sage walls"></textarea>
-          </details>
-          <p class="prompt-disclaimer">Generation uses one Groq request after you submit. The planner may not fit every requirement; staircase size and placement follow the current planner. Review the generated plan.</p>
         </form>
-        <details class="prompt-customizer">
-          <summary>Customize prompt <span>Advanced</span></summary>
-          <label class="custom-mode"><input id="use-custom-prompt" type="checkbox"> Use my prompt instead of the guided answers</label>
-          <label for="prompt">Your requirements</label>
-          <textarea id="prompt" spellcheck="false" placeholder="Describe the building you want."></textarea>
-          <p class="prompt-disclaimer">Experimental: not every requirement may fit the selected footprint or current planner. Generation may fail or preferences may need adjustment.</p>
-        </details>
-        <div class="brief-note"><span class="dot"></span>Groq reads the brief · Local engine plans · Blender builds
-        </div><button id="generate" class="primary wide">Generate with Groq <span>↗</span></button><button id="demo" class="quiet wide">Load example residence</button><button id="detail-demo" class="quiet wide">Load detailed room</button>
-        <button id="multi-demo" class="quiet wide">Load 4-floor example</button>
-        <div id="connection" class="connection">Checking local services…
+        <p class="landing-note">One AI request to understand your brief · Local planner for geometry · Blender for the 3D model</p>
+      </div>
+    </section>
+
+    <main id="studio" hidden>
+      <aside class="left-panel chat-panel">
+        <div class="panel-heading"><span>DESIGN CHAT</span><span class="step">AI ARCHITECT</span>
         </div>
-        <div class="rule">
+        <div id="chat-log" class="chat-log" aria-live="polite">
+          <div class="chat-empty">
+            <p class="chat-empty-title">Apni requirements likhein.
+            </p>
+            <p class="muted">Main brief samajh kar summary dunga. Aap confirm karenge to design build hogi. Us ke baad changes bhi chat se ho sakte hain.</p>
+          </div>
         </div>
-        <div class="panel-heading"><span>SCENE COLLECTION</span><span id="object-count">0</span>
-        </div><input id="search" placeholder="Search objects…" aria-label="Search objects">
-        <div id="outliner" class="outliner">
-          <p class="muted">Your scene objects will appear here.
-          </p>
-        </div>
-        <div class="left-foot">METRES <span>•</span> MULTI-STOREY <span>•</span> Z-UP DESIGN
-        </div>
+        <form id="chat-form" class="chat-composer" novalidate>
+          <textarea id="chat-input" spellcheck="false" placeholder="Message likhein…"></textarea>
+          <div class="chat-composer-actions"><span class="chat-hint">Enter to send · Shift+Enter new line</span><button type="submit" id="chat-send" class="primary">Send</button>
+          </div>
+        </form>
       </aside>
+
       <section class="workspace">
         <div class="viewport-bar">
           <div class="view-tabs" id="views"><button data-view="exterior" class="active">Exterior</button><button data-view="interior">Roof off</button><button data-view="cutaway">Cutaway</button>
@@ -135,7 +59,7 @@
         <div id="viewport">
           <div class="viewport-top">
             <div class="shading" id="shading" role="group" aria-label="Viewport shading"><button data-mode="wireframe" title="Wireframe: inspect mesh edges">◇ <span>Wireframe</span></button><button data-mode="solid" title="Solid clay shading">● <span>Solid</span></button><button data-mode="material" title="Material preview">◐ <span>Material</span></button><button data-mode="rendered" class="active" title="Real-time rendered preview">◉ <span>Rendered</span></button>
-            </div><span id="scene-badge">EXAMPLE NOT LOADED</span>
+            </div><span id="scene-badge">WAITING FOR BRIEF</span>
           </div>
           <div class="tools" id="tools"><button data-tool="select" class="active" title="Select (Q)">↖</button><button data-tool="translate" title="Move (G)">✥</button><button data-tool="rotate" title="Rotate (R)">⟳</button><button data-tool="scale" title="Scale (S)">⤢</button>
             <div>
@@ -146,10 +70,9 @@
           <div id="empty">
             <div class="empty-mark">⌂
             </div>
-            <h2>Make room for your ideas.
+            <h2>Design abhi build nahi hui.
             </h2>
-            <p>Generate a design or explore the example residence.
-            </p><button id="empty-demo" class="primary">Explore example ↗</button>
+            <p>Chat mein brief likhein aur AI ki summary confirm karein. Us ke baad 3D model yahan dikhega.</p>
           </div>
           <div class="viewport-bottom"><span id="selection-status">No object selected</span><span>Orbit: drag · Pan: right drag · Zoom: scroll</span>
           </div>
@@ -159,8 +82,17 @@
         <div id="notice" role="status" hidden>
         </div>
       </section>
+
       <aside class="right-panel">
-        <div class="panel-heading"><span>PROPERTIES</span><span class="step">02 — REFINE</span>
+        <div class="panel-heading"><span>SCENE ITEMS</span><span id="object-count">0</span>
+        </div><input id="search" placeholder="Search objects…" aria-label="Search objects">
+        <div id="outliner" class="outliner">
+          <p class="muted">Your scene objects will appear here.
+          </p>
+        </div>
+        <div class="rule">
+        </div>
+        <div class="panel-heading"><span>PROPERTIES</span><span class="step">REFINE</span>
         </div>
         <h2 id="object-name">Scene settings
         </h2>
@@ -203,10 +135,6 @@
         </div><button id="export-glb" class="quiet wide">↓ Export current GLB</button><button id="export-blend" class="quiet wide">↓ Build & download .blend</button><button id="screenshot" class="quiet wide">↓ Viewport screenshot</button>
         <p class="help">Rendered preview is interactive. Render image runs Blender Cycles for a separate final image.
         </p>
-        <div class="section-title">DESIGN DETAILS
-        </div>
-        <div id="design-details" class="help">No design loaded.
-        </div>
       </aside>
     </main>
     <dialog id="render-dialog">

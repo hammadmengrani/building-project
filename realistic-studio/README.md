@@ -10,7 +10,7 @@ From `/home/hammad/building-project`:
 ./realistic-studio/run.sh --port 8504
 ```
 
-Open http://localhost:8504. The existing parent `venv` is used. For another machine install `requirements.txt` into a Python virtual environment and install Blender on PATH. The parent `.env` supplies `GROQ_API_KEY` and optionally `GROQ_MODEL`; a local `.env` can override these. No key is sent to the browser. Stop the server with Ctrl+C.
+Open http://localhost:8504. The existing parent `venv` is used. Optional Groq limits can be set in `.env` with `GROQ_MAX_CONTEXT_TOKENS` (default `32000`) and `GROQ_MAX_COMPLETION_TOKENS` (default `8000`). For another machine install `requirements.txt` into a Python virtual environment and install Blender on PATH. The parent `.env` supplies `GROQ_API_KEY` and optionally `GROQ_MODEL`; a local `.env` can override these. No key is sent to the browser. Stop the server with Ctrl+C.
 
 The example residence is explicitly labelled EXAMPLE RESIDENCE and is generated from `assets/demo.json`, without an AI request. Missing example models are built on server startup. Original texture sets are bundled; regenerate them with `python scripts/make_textures.py` if needed. Three.js 0.180.0 and its MIT licence are vendored locally. The optional Google Fonts stylesheet has system-font fallbacks.
 
@@ -25,6 +25,8 @@ The example residence is explicitly labelled EXAMPLE RESIDENCE and is generated 
 - Rounded edges, window framing, mullions, sills, door handles, entrance canopy and steps, parapets, facade trim, procedural furniture and individual-leaf trees.
 - Project JSON save/open, GLB export with edits, packed Blender project export, viewport PNG screenshot, and a separate Blender Cycles PNG render.
 - Local job queue and status, validated scene data and visible provider errors. Groq is called once to interpret requirements; local partition/door/furniture searches make no provider calls. The old paid repair button has been removed. No automatic provider retries.
+- After a confirmed build, the chat provides a scene-grounded walkthrough of the actual footprint, storeys, room dimensions and furnishings, bathroom links, site/pool, exterior settings, material finishes and local validation. This explanation is generated from the built scene and does not make another AI request.
+- If the local planner cannot fit the requested minimum room sizes, the chat offers A/B/C alternatives plus a custom-answer option. It never silently reduces room sizes or removes requirements; the revised brief is shown for confirmation before building.
 
 ## Workflow
 

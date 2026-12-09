@@ -8,7 +8,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server import ROOT, checked_scene, checked_edits
 from geometry import validate
-from one_shot import design
+from one_shot import design, interpret
 DEMO = json.loads((ROOT / 'assets/demo.json').read_text())
 
 class LayoutTests(unittest.TestCase):
@@ -49,7 +49,8 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual(14, result.scene.width)
         self.assertEqual([], validate(result.scene.model_dump()))
-        self.assertLessEqual(calls[0]['max_completion_tokens'], 5000)
+        self.assertLessEqual(calls[0]['max_completion_tokens'], 8000)
+        self.assertGreater(calls[0]['max_completion_tokens'], 1000)
         self.assertNotIn('openings', calls[0]['messages'][1]['content'])
         self.assertIn('A furnished bungalow', calls[0]['messages'][1]['content'])
         self.assertIn('Bathrooms are shared by default', calls[0]['messages'][0]['content'])
@@ -110,7 +111,7 @@ class LayoutTests(unittest.TestCase):
             def create(self, **kwargs):
                 calls.append(kwargs)
                 return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{}'), finish_reason='length')])
-        with self.assertRaisesRegex(ValueError, 'incomplete'):
+        with self.assertRaisesRegex(ValueError, 'token limit'):
             design('A bungalow', client=SimpleNamespace(chat=SimpleNamespace(completions=Completions())))
         self.assertEqual(1, len(calls))
 
@@ -148,5 +149,46 @@ class ExportTests(unittest.TestCase):
             self.assertLess(max((abs(v) for v in values)), 2)
         floor = roots['floor:living']
         self.assertEqual([2, 0, -2.5], floor['translation'])
+
+class InterpretTests(unittest.TestCase):
+
+    def test_interpret_returns_brief_without_geometry_or_blender(self):
+        brief = json.loads((ROOT / 'assets/l-courtyard-brief.json').read_text())
+        packet = {'message': 'samajh gaya', 'ready': True, 'assumptions': [], 'unsupported': [], 'brief': brief}
+        calls = []
+
+        class Completions:
+
+            def create(self, **kwargs):
+                calls.append(kwargs)
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(packet)), finish_reason='stop')])
+        client = SimpleNamespace(chat=SimpleNamespace(completions=Completions()))
+        reply = interpret('brief', client=client, language_hint='mirror the user language')
+        self.assertEqual(1, len(calls))
+        self.assertTrue(reply.ready)
+        self.assertEqual(14, reply.brief.width)
+        self.assertFalse(hasattr(reply, 'scene'))
+        self.assertIn('mirror the user language', calls[0]['messages'][0]['content'])
+
+    def _reply(self, packet):
+        class Completions:
+
+            def create(self, **kwargs):
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(packet)), finish_reason='stop')])
+        return interpret('brief', client=SimpleNamespace(chat=SimpleNamespace(completions=Completions())))
+
+    def test_interpret_tolerates_omitted_optional_keys(self):
+        brief = json.loads((ROOT / 'assets/l-courtyard-brief.json').read_text())
+        reply = self._reply({'message': 'ok', 'ready': True, 'brief': brief})
+        self.assertTrue(reply.ready)
+        self.assertEqual([], reply.unsupported)
+        self.assertEqual([], reply.assumptions)
+        self.assertEqual(14, reply.brief.width)
+
+    def test_interpret_reports_missing_brief_without_crashing(self):
+        reply = self._reply({'message': 'Design ready. All requirements explicitly defined here.', 'ready': True, 'assumptions': []})
+        self.assertFalse(reply.ready)
+        self.assertIsNone(reply.brief)
+        self.assertIn('brief', reply.message)
 if __name__ == '__main__':
     unittest.main()
