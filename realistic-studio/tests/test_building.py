@@ -46,6 +46,8 @@ class BuildingTests(unittest.TestCase):
 
         self.assertIsNotNone(suggestion)
         self.assertGreater(suggestion['width'] * suggestion['depth'], brief['width'] * brief['depth'])
+        self.assertEqual((suggestion['brief'].width, suggestion['brief'].depth), (suggestion['width'], suggestion['depth']))
+        self.assertEqual((suggestion['scene']['width'], suggestion['scene']['depth']), (suggestion['width'], suggestion['depth']))
         self.assertEqual([], validate(suggestion['scene']))
         self.assertEqual(original.rooms, suggestion['brief'].rooms)
         self.assertEqual(brief['shape'], suggestion['brief'].shape)
@@ -73,6 +75,36 @@ class BuildingTests(unittest.TestCase):
         self.assertEqual(original.site.pool_width, suggestion['brief'].site.pool_width)
         self.assertEqual(original.site.pool_depth, suggestion['brief'].site.pool_depth)
         self.assertEqual([], validate(suggestion['scene']))
+
+    def test_recommendation_returns_exact_verified_villa_dimensions(self):
+        brief = {
+            'width': 26.0,
+            'depth': 24.0,
+            'shape': 'L',
+            'courtyard_corner': 'rear-right',
+            'entrance': 'front-center',
+            'storeys': 1,
+            'rooms': [
+                {'id': 'bed1', 'name': 'Master Bedroom', 'kind': 'bedroom', 'target_area': 53.998, 'minimum_area': 28, 'minimum_width': 4.5, 'zone': 'rear', 'furniture': ['bed', 'wardrobe']},
+                {'id': 'bath1', 'name': 'Master Bathroom', 'kind': 'bathroom', 'target_area': 27.362, 'minimum_area': 9, 'minimum_width': 2.8, 'attached_to': 'bed1', 'furniture': ['toilet', 'basin', 'shower']},
+                {'id': 'bed2', 'name': 'Guest Bedroom', 'kind': 'bedroom', 'target_area': 53.998, 'minimum_area': 28, 'minimum_width': 4.5, 'zone': 'rear', 'furniture': ['bed', 'wardrobe']},
+                {'id': 'bath2', 'name': 'Guest Bathroom', 'kind': 'bathroom', 'target_area': 27.362, 'minimum_area': 9, 'minimum_width': 2.8, 'attached_to': 'bed2', 'furniture': ['toilet', 'basin', 'shower']},
+                {'id': 'kitchen', 'name': 'Kitchen', 'kind': 'kitchen', 'target_area': 33.3559, 'minimum_area': 20, 'minimum_width': 4, 'zone': 'front', 'furniture': ['kitchen']},
+                {'id': 'living', 'name': 'Living/Dining Lounge', 'kind': 'living', 'target_area': 102.5201, 'minimum_area': 60, 'minimum_width': 6, 'zone': 'front', 'furniture': ['sofa', 'sofa', 'table', 'table', 'chair']},
+                {'id': 'hall', 'name': 'Circulation Hall', 'kind': 'hall', 'target_area': 0},
+                {'id': 'hall2', 'name': 'Circulation 2', 'kind': 'hall', 'target_area': 0},
+            ],
+            'site': {'width': 40, 'depth': 30, 'pool_width': 8, 'pool_depth': 4},
+        }
+
+        suggestion = suggest_feasible_envelope(brief)
+
+        self.assertIsNotNone(suggestion)
+        self.assertEqual('current', suggestion['kind'])
+        self.assertEqual((26.0, 24.0), (suggestion['width'], suggestion['depth']))
+        self.assertEqual([], validate(suggestion['scene']))
+        self.assertFalse(any(room.kind == 'gym' for room in suggestion['brief'].rooms))
+        self.assertFalse(any(item['kind'] in {'treadmill', 'exercise_bike', 'weight_rack', 'bench'} for item in suggestion['scene']['furniture']))
 
     def test_different_upper_floor_programs(self):
         brief = copy.deepcopy(BRIEF)

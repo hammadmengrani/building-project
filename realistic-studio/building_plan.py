@@ -65,11 +65,26 @@ def compile_building(brief, previous=None):
         raise PlanningError('Building validation failed: ' + '; '.join(errors[:5]))
     return ground
 
-def suggest_feasible_envelope(brief, previous=None, max_growth=20):
-    """Find a locally validated larger footprint without changing design requirements."""
+def suggest_feasible_envelope(brief, previous=None, max_growth=55):
+    """Find the smallest locally validated larger footprint within supported dimensions."""
     brief = brief if isinstance(brief, DesignBrief) else DesignBrief.model_validate(brief)
     if brief.action == 'palette':
         return None
+
+    try:
+        scene = compile_building(brief, previous)
+    except PlanningError:
+        pass
+    else:
+        return {
+            'kind': 'current',
+            'brief': brief,
+            'scene': scene,
+            'width': brief.width,
+            'depth': brief.depth,
+            'plot_width': brief.site.width if brief.site else None,
+            'plot_depth': brief.site.depth if brief.site else None,
+        }
 
     if brief.site and (brief.site.width is not None or brief.site.depth is not None):
         minimum_w, minimum_d = minimum_plot_dimensions(brief)

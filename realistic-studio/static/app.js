@@ -1117,7 +1117,10 @@ function addInterpretation(packet, previous) {
   }
   addBubble('ai', wrap);
 }
-function addLayoutSuggestions(message) {
+function addLayoutSuggestions(message, { showRecommended = true } = {}) {
+  document.querySelectorAll('.chat-msg.ai').forEach(existing => {
+    if (existing.querySelector('.layout-suggestions')) existing.remove();
+  });
   const card = document.createElement('div');
   card.className = 'layout-suggestions';
   const heading = document.createElement('strong');
@@ -1132,10 +1135,10 @@ function addLayoutSuggestions(message) {
   const options = document.createElement('div');
   options.className = 'suggestion-options';
   const choices = [
-    ['A', 'Required area barhayein', 'Building ya plot jitna zaroori ho, planner calculate karega.', null],
+    ['A', 'Required area barhayein', 'Click karein: verified building/plot width × depth dikhaya jayega.', null],
     ['B', 'Minimum sizes adjust karein', 'Footprint same rakhein; sirf meri batayi hui rooms ki minimums revise karein.', 'Keep the current footprint, rooms, and L-shaped layout. Ask me which specific room minimum_area or minimum_width values I want to reduce; do not reduce any minimum without my explicit values.'],
     ['C', 'Layout alternative dekhein', 'Room sizes rakhein; courtyard orientation ya building shape ka alternative suggest karein.', 'Keep all required rooms and minimum sizes. Propose a different feasible building shape or courtyard orientation within the current footprint, and explain any trade-off before asking me to confirm. Do not silently change room requirements.']
-  ];
+  ].filter(([letter]) => showRecommended || letter !== 'A');
   for (const [letter, title, caption, prompt] of choices) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -1185,7 +1188,10 @@ async function requestLocalLayoutSuggestion(briefOverride = null, allowBusy = fa
     typing.remove();
     if (result.status !== 'complete' || !result.packet?.brief) {
       state.phase = 'clarify';
-      addLayoutSuggestions('Local planner ne current requirements ke saath verified option nahi paya. Room sizes ya outdoor requirements ko khud se change nahi kiya gaya.');
+      addLayoutSuggestions(
+        result.message || 'Local planner ne supported envelope range mein verified option nahi paya. Room sizes ya outdoor requirements change nahi kiye gaye.',
+        { showRecommended: false }
+      );
       return;
     }
     state.pendingBrief = result.packet.brief;

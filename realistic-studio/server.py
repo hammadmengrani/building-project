@@ -113,29 +113,39 @@ def run_job(job_id, kind, payload):
                 brief = DesignBrief.model_validate(payload.get('brief'))
                 suggestion = suggest_feasible_envelope(brief, previous)
                 if suggestion is None:
-                    max_width = min(60.0, brief.width + 20.0)
-                    max_depth = min(60.0, brief.depth + 20.0)
+                    max_width = 60.0
+                    max_depth = 60.0
                     job_update(
                         job_id,
                         status='needs_input',
                         message=(
-                            f"Current requirements ke saath {max_width:.1f} × {max_depth:.1f} m "
-                            'tak search karke bhi validated layout nahi mila. Requirements change nahi ki gayi.'
+                            f"Local planner ne supported maximum {max_width:.1f} × {max_depth:.1f} m "
+                            'envelope tak search kiya, magar in constraints ke saath koi validated layout nahi mila. '
+                            'Isliye safe width/depth recommendation calculate nahi ki ja sakti; requirements change nahi ki gayi.'
                         ),
                     )
                     return
                 suggested_brief = suggestion['brief']
-                if suggestion['kind'] == 'plot':
+                if suggestion['kind'] == 'current':
+                    message = (
+                        f"Recommended building footprint: current {suggestion['width']:.1f} × "
+                        f"{suggestion['depth']:.1f} m. Local planner ne is exact brief ko validate kiya; "
+                        'dimensions barhane ki zaroorat nahi.'
+                    )
+                elif suggestion['kind'] == 'plot':
                     message = (
                         f"Building {suggestion['width']:.1f} × {suggestion['depth']:.1f} m aur tamam rooms same rakhe hain. "
                         f"Local planner ne requested outdoor features ke liye {suggestion['plot_width']:.1f} × "
                         f"{suggestion['plot_depth']:.1f} m plot par valid site layout verify kiya."
                     )
                 else:
+                    width_delta = suggestion['width'] - brief.width
+                    depth_delta = suggestion['depth'] - brief.depth
                     message = (
-                        f"Local planner ne tamam requirements preserve karke "
-                        f"{suggestion['width']:.1f} × {suggestion['depth']:.1f} m "
-                        'footprint par valid layout verify kiya.'
+                        f"Recommended building footprint: {suggestion['width']:.1f} × {suggestion['depth']:.1f} m "
+                        f"(current {brief.width:.1f} × {brief.depth:.1f} m; "
+                        f"width +{width_delta:.1f} m, depth +{depth_delta:.1f} m). "
+                        'Local planner ne is size par complete scene validate kiya; room and site requirements preserve hain.'
                     )
                     if suggestion['plot_width'] is not None and (
                         suggestion['plot_width'] != brief.site.width or suggestion['plot_depth'] != brief.site.depth
