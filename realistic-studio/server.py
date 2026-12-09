@@ -19,6 +19,7 @@ from schema import Scene
 from geometry import validate
 from one_shot import design, interpret
 from intent import DesignBrief
+from building_plan import suggest_feasible_envelope
 from planner import compile_brief
 from provider_errors import rate_limit_message
 ROOT = Path(__file__).resolve().parent
@@ -104,6 +105,52 @@ def run_job(job_id, kind, payload):
                     job_update(job_id, status='needs_input', message=reply.message, packet=packet)
                     return
                 scene = checked_scene(packet['scene'])
+            elif kind == 'suggest-layout':
+                job_update(job_id, status='running', message='Local planner verified layout option dhoondh raha hai…')
+                previous = payload.get('previous')
+                if previous is not None:
+                    previous = Scene.model_validate(previous).model_dump()
+                brief = DesignBrief.model_validate(payload.get('brief'))
+                suggestion = suggest_feasible_envelope(brief, previous)
+                if suggestion is None:
+                    max_width = min(60.0, brief.width + 20.0)
+                    max_depth = min(60.0, brief.depth + 20.0)
+                    job_update(
+                        job_id,
+                        status='needs_input',
+                        message=(
+                            f"Current requirements ke saath {max_width:.1f} × {max_depth:.1f} m "
+                            'tak search karke bhi validated layout nahi mila. Requirements change nahi ki gayi.'
+                        ),
+                    )
+                    return
+                suggested_brief = suggestion['brief']
+                if suggestion['kind'] == 'plot':
+                    message = (
+                        f"Building {suggestion['width']:.1f} × {suggestion['depth']:.1f} m aur tamam rooms same rakhe hain. "
+                        f"Local planner ne requested outdoor features ke liye {suggestion['plot_width']:.1f} × "
+                        f"{suggestion['plot_depth']:.1f} m plot par valid site layout verify kiya."
+                    )
+                else:
+                    message = (
+                        f"Local planner ne tamam requirements preserve karke "
+                        f"{suggestion['width']:.1f} × {suggestion['depth']:.1f} m "
+                        'footprint par valid layout verify kiya.'
+                    )
+                    if suggestion['plot_width'] is not None and (
+                        suggestion['plot_width'] != brief.site.width or suggestion['plot_depth'] != brief.site.depth
+                    ):
+                        message += (
+                            f" Plot ko {suggestion['plot_width']:.1f} × "
+                            f"{suggestion['plot_depth']:.1f} m tak barhaya."
+                        )
+                packet = {
+                    'message': message,
+                    'brief': suggested_brief.model_dump(mode='json'),
+                    'suggestion_kind': suggestion['kind'],
+                }
+                job_update(job_id, status='complete', message=packet['message'], packet=packet)
+                return
             elif kind == 'build-brief':
                 job_update(job_id, status='running', message='Building your confirmed design…')
                 previous = payload.get('previous')
@@ -168,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == '/api/config':
-            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 2, 'features': ['interpret', 'build-brief']})
+            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 3, 'features': ['interpret', 'build-brief', 'suggest-layout']})
         if path.startswith('/api/jobs/'):
             with LOCK:
                 job = copy.deepcopy(JOBS.get(path.rsplit('/', 1)[-1]))
@@ -207,13 +254,17 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise ValueError('Expected JSON object')
-            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/build-brief': 'build-brief', '/api/build': 'build', '/api/render': 'render'}.get(urlparse(self.path).path)
+            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/suggest-layout': 'suggest-layout', '/api/build-brief': 'build-brief', '/api/build': 'build', '/api/render': 'render'}.get(urlparse(self.path).path)
             if not kind:
                 return self.send_error(404)
             if kind in ('build', 'render'):
                 checked_scene(payload.get('scene'))
             if kind == 'build-brief':
                 DesignBrief.model_validate(payload.get('brief'))
+            if kind == 'suggest-layout':
+                DesignBrief.model_validate(payload.get('brief'))
+                if payload.get('previous') is not None:
+                    checked_scene(payload['previous'])
             checked_edits(payload.get('edits', {}))
             with LOCK:
                 if any((j['status'] in ('queued', 'running') for j in JOBS.values())):

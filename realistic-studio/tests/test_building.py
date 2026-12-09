@@ -6,8 +6,10 @@ import unittest
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from planner import compile_brief, PlanningError, summarize_scene
+from building_plan import suggest_feasible_envelope
 from geometry import validate, owners
 from server import checked_scene
+from intent import DesignBrief
 ROOT = Path(__file__).resolve().parents[1]
 BRIEF = json.loads((ROOT / 'assets/four-storey-brief.json').read_text())
 
@@ -31,6 +33,46 @@ class BuildingTests(unittest.TestCase):
             self.assertAlmostEqual(floor['level'] * scene['storey_height'], floor['elevation'])
             self.assertFalse(any((o['entrance'] for o in floor['openings'])))
             self.assertTrue(any(({r['id'] for r in owners(o, floor['rooms'])} == {'vertical_core', 'floor_lobby'} for o in floor['openings'] if o['kind'] == 'door')))
+
+    def test_feasible_envelope_suggestion_preserves_brief_and_validates_locally(self):
+        brief = copy.deepcopy(BRIEF)
+        brief['width'] = 5.0
+        brief['depth'] = 5.0
+        brief['site']['width'] = None
+        brief['site']['depth'] = None
+        original = DesignBrief.model_validate(brief)
+
+        suggestion = suggest_feasible_envelope(brief)
+
+        self.assertIsNotNone(suggestion)
+        self.assertGreater(suggestion['width'] * suggestion['depth'], brief['width'] * brief['depth'])
+        self.assertEqual([], validate(suggestion['scene']))
+        self.assertEqual(original.rooms, suggestion['brief'].rooms)
+        self.assertEqual(brief['shape'], suggestion['brief'].shape)
+        self.assertEqual(brief['storeys'], suggestion['brief'].storeys)
+        self.assertEqual(original.site.pool_width, suggestion['brief'].site.pool_width)
+        self.assertEqual(original.site.pool_depth, suggestion['brief'].site.pool_depth)
+
+    def test_undersized_plot_suggestion_preserves_building_and_site_requirements(self):
+        brief = copy.deepcopy(BRIEF)
+        brief['site']['width'] = 30.0
+        brief['site']['depth'] = 30.0
+        original = DesignBrief.model_validate(brief)
+
+        with patch('groq.Groq', side_effect=AssertionError('Local plot suggestions must not call Groq')):
+            suggestion = suggest_feasible_envelope(brief)
+
+        self.assertIsNotNone(suggestion)
+        self.assertEqual('plot', suggestion['kind'])
+        self.assertEqual((original.width, original.depth), (suggestion['brief'].width, suggestion['brief'].depth))
+        self.assertGreaterEqual(suggestion['plot_width'], 30.0)
+        self.assertGreaterEqual(suggestion['plot_depth'], 30.0)
+        self.assertEqual(original.rooms, suggestion['brief'].rooms)
+        self.assertEqual(original.site.parking_spaces, suggestion['brief'].site.parking_spaces)
+        self.assertEqual(original.site.park_area, suggestion['brief'].site.park_area)
+        self.assertEqual(original.site.pool_width, suggestion['brief'].site.pool_width)
+        self.assertEqual(original.site.pool_depth, suggestion['brief'].site.pool_depth)
+        self.assertEqual([], validate(suggestion['scene']))
 
     def test_different_upper_floor_programs(self):
         brief = copy.deepcopy(BRIEF)

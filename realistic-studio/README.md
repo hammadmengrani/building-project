@@ -26,7 +26,7 @@ The example residence is explicitly labelled EXAMPLE RESIDENCE and is generated 
 - Project JSON save/open, GLB export with edits, packed Blender project export, viewport PNG screenshot, and a separate Blender Cycles PNG render.
 - Local job queue and status, validated scene data and visible provider errors. Groq is called once to interpret requirements; local partition/door/furniture searches make no provider calls. The old paid repair button has been removed. No automatic provider retries.
 - After a confirmed build, the chat provides a scene-grounded walkthrough of the actual footprint, storeys, room dimensions and furnishings, bathroom links, site/pool, exterior settings, material finishes and local validation. This explanation is generated from the built scene and does not make another AI request.
-- If the local planner cannot fit the requested minimum room sizes, the chat offers A/B/C alternatives plus a custom-answer option. It never silently reduces room sizes or removes requirements; the revised brief is shown for confirmation before building.
+- If the local planner cannot fit the requested minimum room sizes, the chat offers A/B/C alternatives plus a custom-answer option. Option A locally verifies a larger footprint and any necessary plot expansion. If the supplied plot alone is too small, the planner calculates and verifies a larger plot while preserving the building and outdoor requirements. Updated dimensions are shown for confirmation before building. Footprint search grows each dimension by up to 20 m (never beyond 60 m). The design-brief review card uses larger text for readability.
 
 ## Workflow
 

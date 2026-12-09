@@ -759,40 +759,6 @@ function addTyping(text) {
   wrap.append(dots, label);
   return addBubble('ai', wrap);
 }
-function briefSummary(packet) {
-  const lines = [];
-  const b = packet?.brief;
-  if (packet?.message) lines.push(packet.message);
-  if (b) {
-    lines.push('');
-    lines.push(`Footprint: ${b.width} × ${b.depth} m · ${b.storeys} ${b.storeys === 1 ? 'floor' : 'floors'} · ${b.shape} shape`);
-    const rooms = list => list.map(r => `${r.name} (${r.target_area} m²)`).join(', ');
-    lines.push(`Ground floor: ${rooms(b.rooms)}`);
-    for (const group of b.upper_floors || []) {
-      lines.push(`Floors ${group.levels.map(level => level + 1).join(', ')}: ${rooms(group.rooms)}`);
-    }
-    if (b.lift) lines.push('Lift: yes');
-    if (b.interior_style) lines.push(`Interior style: ${b.interior_style}`);
-    if (b.site) {
-      const site = [];
-      if (b.site.parking_spaces) site.push(`${b.site.parking_spaces} parking`);
-      if (b.site.pool_width) site.push(`pool ${b.site.pool_width} × ${b.site.pool_depth} m`);
-      if (b.site.park_area) site.push('park');
-      if (site.length) lines.push(`Site: ${site.join(', ')}`);
-    }
-  }
-  if (packet?.assumptions?.length) {
-    lines.push('');
-    lines.push('Notes:');
-    packet.assumptions.forEach(text => lines.push('• ' + text));
-  }
-  if (packet?.unsupported?.length) {
-    lines.push('');
-    lines.push('Unsupported:');
-    packet.unsupported.forEach(text => lines.push('• ' + text));
-  }
-  return lines.join('\n');
-}
 function designExplanation(scene, brief) {
   const card = document.createElement('section');
   card.className = 'design-explanation';
@@ -946,15 +912,191 @@ function designExplanation(scene, brief) {
   return card;
 }
 function addInterpretation(packet, previous) {
+  const brief = packet?.brief;
   const wrap = document.createElement('div');
-  wrap.className = 'chat-summary';
-  const text = document.createElement('div');
-  text.className = 'summary-text';
-  text.textContent = briefSummary(packet);
-  wrap.append(text);
-  if (packet?.brief) {
+  wrap.className = 'brief-review';
+
+  const header = document.createElement('div');
+  header.className = 'brief-review-heading';
+  const icon = document.createElement('span');
+  icon.className = 'brief-review-icon';
+  icon.textContent = '⌂';
+  const headingCopy = document.createElement('span');
+  headingCopy.className = 'brief-review-title';
+  const title = document.createElement('strong');
+  title.textContent = 'Design brief ready';
+  const subtitle = document.createElement('small');
+  subtitle.textContent = 'Build se pehle requirements review karein';
+  headingCopy.append(title, subtitle);
+  const status = document.createElement('span');
+  status.className = 'brief-review-status';
+  status.textContent = 'REVIEW';
+  header.append(icon, headingCopy, status);
+  wrap.append(header);
+
+  if (packet?.message) {
+    const intro = document.createElement('p');
+    intro.className = 'brief-review-intro';
+    intro.textContent = packet.message;
+    wrap.append(intro);
+  }
+
+  if (brief) {
+    const overview = document.createElement('div');
+    overview.className = 'brief-overview';
+    const overviewItems = [
+      ['▱', 'Footprint', `${brief.width} × ${brief.depth} m`],
+      ['▦', 'Floors', `${brief.storeys}`],
+      ['⌖', 'Layout', `${brief.shape}${brief.shape === 'L' ? ` · ${brief.courtyard_corner || 'rear-right'}` : ''}`]
+    ];
+    for (const [symbol, label, value] of overviewItems) {
+      const item = document.createElement('div');
+      item.className = 'brief-overview-item';
+      const itemIcon = document.createElement('span');
+      itemIcon.className = 'brief-overview-icon';
+      itemIcon.textContent = symbol;
+      const copy = document.createElement('span');
+      copy.className = 'brief-overview-copy';
+      const labelNode = document.createElement('small');
+      labelNode.textContent = label;
+      const valueNode = document.createElement('strong');
+      valueNode.textContent = value;
+      copy.append(labelNode, valueNode);
+      item.append(itemIcon, copy);
+      overview.append(item);
+    }
+    wrap.append(overview);
+
+    const addFloor = (floorName, rooms) => {
+      const section = document.createElement('section');
+      section.className = 'brief-review-section';
+      const sectionTitle = document.createElement('h4');
+      const sectionIcon = document.createElement('span');
+      sectionIcon.className = 'brief-section-icon';
+      sectionIcon.textContent = '▤';
+      const sectionLabel = document.createElement('span');
+      sectionLabel.textContent = `${floorName} · ${rooms.length} spaces`;
+      sectionTitle.append(sectionIcon, sectionLabel);
+      section.append(sectionTitle);
+
+      const table = document.createElement('table');
+      table.className = 'brief-rooms-table';
+      const thead = document.createElement('thead');
+      const headerRow = document.createElement('tr');
+      for (const label of ['Room', 'Target / min area', 'Min width']) {
+        const cell = document.createElement('th');
+        cell.textContent = label;
+        headerRow.append(cell);
+      }
+      thead.append(headerRow);
+      const tbody = document.createElement('tbody');
+      for (const room of rooms) {
+        const row = document.createElement('tr');
+        const name = document.createElement('th');
+        name.scope = 'row';
+        const roomName = document.createElement('span');
+        roomName.textContent = room.name;
+        name.append(roomName);
+        if (room.furniture?.length) {
+          const furniture = document.createElement('small');
+          furniture.className = 'brief-room-furniture';
+          furniture.textContent = `Furniture · ${room.furniture.map(kind => kind.replaceAll('_', ' ')).join(', ')}`;
+          name.append(furniture);
+        }
+        if (room.attached_to) {
+          const relation = document.createElement('small');
+          const linked = rooms.find(candidate => candidate.id === room.attached_to);
+          relation.textContent = `↳ attached to ${linked?.name || room.attached_to}`;
+          name.append(relation);
+        }
+        const area = document.createElement('td');
+        area.textContent = room.minimum_area != null
+          ? `${room.target_area} / ${room.minimum_area} m²`
+          : `${room.target_area} m² target`;
+        const width = document.createElement('td');
+        width.textContent = room.minimum_width != null ? `${room.minimum_width} m` : '—';
+        row.append(name, area, width);
+        tbody.append(row);
+      }
+      table.append(thead, tbody);
+      section.append(table);
+      wrap.append(section);
+    };
+    addFloor('Ground floor', brief.rooms || []);
+    for (const group of brief.upper_floors || []) {
+      addFloor(`Upper floor${group.levels.length > 1 ? 's' : ''} ${group.levels.map(level => level + 1).join(', ')}`, group.rooms || []);
+    }
+
+    const details = [];
+    if (brief.site) {
+      const siteParts = [];
+      if (brief.site.pool_width) siteParts.push(`Pool ${brief.site.pool_width} × ${brief.site.pool_depth} m`);
+      if (brief.site.parking_spaces) siteParts.push(`${brief.site.parking_spaces} parking`);
+      if (brief.site.park_area) siteParts.push(`${brief.site.park_area} m² landscaping`);
+      if (brief.site.width || brief.site.depth) siteParts.push(`Plot ${brief.site.width || 'auto'} × ${brief.site.depth || 'auto'} m`);
+      if (siteParts.length) details.push(['◈', 'Site & outdoor', siteParts.join(' · ')]);
+    }
+    if (brief.architecture) {
+      const architecture = brief.architecture;
+      const features = [
+        architecture.entrance_style && `${architecture.entrance_style} entrance`,
+        architecture.porch_width && architecture.porch_depth && `porch ${architecture.porch_width} × ${architecture.porch_depth} m`,
+        architecture.parapet_profile && `${architecture.parapet_profile} parapet`,
+        architecture.pergola && 'open pergola',
+        architecture.screens && `${architecture.screen_spacing} m screen spacing`,
+        architecture.window_ratio != null && `windows ${architecture.window_ratio} ratio`
+      ].filter(Boolean);
+      if (features.length) details.push(['▧', 'Architecture', features.join(' · ')]);
+    }
+    if (brief.interior_style) details.push(['✧', 'Interior style', brief.interior_style]);
+    const materialEntries = [];
+    for (const [scope, palette] of [['Overall', brief.materials], ...(brief.rooms || []).map(room => [room.name, room.materials])]) {
+      if (!palette) continue;
+      for (const [role, material] of Object.entries(palette)) {
+        if (material?.finish) materialEntries.push(`${scope} ${role}: ${material.finish}`);
+      }
+    }
+    if (materialEntries.length) details.push(['◉', 'Material finishes', materialEntries.join(' · ')]);
+    if (details.length) {
+      const section = document.createElement('section');
+      section.className = 'brief-review-section brief-detail-grid';
+      for (const [symbol, label, value] of details) {
+        const row = document.createElement('div');
+        row.className = 'brief-detail-item';
+        const detailIcon = document.createElement('span');
+        detailIcon.className = 'brief-section-icon';
+        detailIcon.textContent = symbol;
+        const copy = document.createElement('span');
+        copy.className = 'brief-detail-copy';
+        const detailLabel = document.createElement('small');
+        detailLabel.textContent = label;
+        const detailValue = document.createElement('strong');
+        detailValue.textContent = value;
+        copy.append(detailLabel, detailValue);
+        row.append(detailIcon, copy);
+        section.append(row);
+      }
+      wrap.append(section);
+    }
+  }
+
+  if (packet?.assumptions?.length || packet?.unsupported?.length) {
+    const notes = document.createElement('details');
+    notes.className = 'brief-review-notes';
+    const summary = document.createElement('summary');
+    summary.textContent = packet.unsupported?.length ? 'Notes & unsupported requests' : 'Planning notes';
+    notes.append(summary);
+    for (const text of [...(packet.assumptions || []), ...(packet.unsupported || [])]) {
+      const note = document.createElement('p');
+      note.textContent = text;
+      notes.append(note);
+    }
+    wrap.append(notes);
+  }
+
+  if (brief) {
     const actions = document.createElement('div');
-    actions.className = 'chat-actions';
+    actions.className = 'brief-review-actions';
     const confirm = document.createElement('button');
     confirm.type = 'button';
     confirm.className = 'primary';
@@ -981,14 +1123,16 @@ function addLayoutSuggestions(message) {
   const heading = document.createElement('strong');
   heading.textContent = 'Is layout ko fit karne ke liye aap kya prefer karenge?';
   const explanation = document.createElement('p');
-  explanation.textContent = 'Current footprint mein requested minimum room sizes fit nahi huay. Main koi room chhota ya requirement remove nahi karunga. Aap option chunein; build se pehle updated brief confirm karenge.';
+  explanation.textContent = 'Requested requirements ko khud se kam nahi karunga. Planner se locally verified change chunein; build se pehle updated brief confirm karenge.';
   const detail = document.createElement('p');
   detail.className = 'suggestion-detail';
-  detail.textContent = message;
+  detail.textContent = message?.includes('Parking/park do not fit the supplied plot')
+    ? 'Requested outdoor features ko jagah dene ke liye plot bara hona chahiye. Recommended option exact valid plot locally calculate karega; building aur rooms same rahenge.'
+    : message;
   const options = document.createElement('div');
   options.className = 'suggestion-options';
   const choices = [
-    ['A', 'Footprint barhayein', 'Tamam rooms aur minimum sizes rakhein; building envelope bara karein.', 'Recommended: Keep every requested room and minimum size. Increase the building footprint and calculate a larger plot; keep the L shape and courtyard unless another change is necessary. Suggest a feasible envelope before asking me to confirm.'],
+    ['A', 'Required area barhayein', 'Building ya plot jitna zaroori ho, planner calculate karega.', null],
     ['B', 'Minimum sizes adjust karein', 'Footprint same rakhein; sirf meri batayi hui rooms ki minimums revise karein.', 'Keep the current footprint, rooms, and L-shaped layout. Ask me which specific room minimum_area or minimum_width values I want to reduce; do not reduce any minimum without my explicit values.'],
     ['C', 'Layout alternative dekhein', 'Room sizes rakhein; courtyard orientation ya building shape ka alternative suggest karein.', 'Keep all required rooms and minimum sizes. Propose a different feasible building shape or courtyard orientation within the current footprint, and explain any trade-off before asking me to confirm. Do not silently change room requirements.']
   ];
@@ -1010,7 +1154,11 @@ function addLayoutSuggestions(message) {
     button.onclick = () => {
       button.disabled = true;
       options.querySelectorAll('button').forEach(item => item.disabled = true);
-      submitPrompt(prompt);
+      if (letter === 'A') {
+        requestLocalLayoutSuggestion();
+      } else {
+        submitPrompt(prompt);
+      }
     };
     options.append(button);
   }
@@ -1025,6 +1173,32 @@ function addLayoutSuggestions(message) {
   options.append(custom);
   card.append(heading, explanation, detail, options);
   addBubble('ai', card);
+}
+async function requestLocalLayoutSuggestion(briefOverride = null, allowBusy = false) {
+  const brief = briefOverride || state.pendingBrief;
+  const previous = state.pendingPrevious;
+  if (!brief || (state.busy && !allowBusy)) return;
+  setBusy(true, $('chat-send'));
+  const typing = addTyping('Local planner requirements preserve karke option verify kar raha hai…');
+  try {
+    const result = await runJob('suggest-layout', { brief, previous });
+    typing.remove();
+    if (result.status !== 'complete' || !result.packet?.brief) {
+      state.phase = 'clarify';
+      addLayoutSuggestions('Local planner ne current requirements ke saath verified option nahi paya. Room sizes ya outdoor requirements ko khud se change nahi kiya gaya.');
+      return;
+    }
+    state.pendingBrief = result.packet.brief;
+    state.pendingPrevious = previous || null;
+    state.phase = 'awaiting_confirm';
+    addInterpretation(result.packet, previous);
+  } catch (error) {
+    typing.remove();
+    state.phase = 'clarify';
+    addBubble('error', error.message || 'Local layout suggestion failed.');
+  } finally {
+    setBusy(false);
+  }
 }
 async function runJob(kind, payload, onStatus) {
   const created = await api('/api/' + kind, payload);
@@ -1109,8 +1283,16 @@ async function confirmBuild(brief, previous, button) {
     const result = await runJob('build-brief', { brief, previous: previous || null });
     typing.remove();
     if (result.status !== 'complete') {
+      if (result.message?.includes('Parking/park do not fit the supplied plot')) {
+        state.pendingBrief = brief;
+        state.pendingPrevious = previous || null;
+        await requestLocalLayoutSuggestion(brief, true);
+        return;
+      }
       if (result.message?.includes('Local planner could not fit this brief')) {
         state.phase = 'clarify';
+        state.pendingBrief = brief;
+        state.pendingPrevious = previous || null;
         addLayoutSuggestions(result.message);
         return;
       }
