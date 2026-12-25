@@ -161,6 +161,17 @@ def run_job(job_id, kind, payload):
                 }
                 job_update(job_id, status='complete', message=packet['message'], packet=packet)
                 return
+            elif kind == 'plan-brief':
+                job_update(job_id, status='running', message='2D floor map tayyar ho raha hai…')
+                previous = payload.get('previous')
+                if previous is not None:
+                    previous = Scene.model_validate(previous).model_dump()
+                brief = DesignBrief.model_validate(payload.get('brief'))
+                (folder / 'brief.json').write_text(json.dumps(brief.model_dump(mode='json'), indent=2))
+                scene = checked_scene(compile_brief(brief, previous))
+                (folder / 'scene.json').write_text(json.dumps(scene, indent=2))
+                job_update(job_id, status='complete', message='Floor map ready', scene=scene)
+                return
             elif kind == 'build-brief':
                 job_update(job_id, status='running', message='Building your confirmed design…')
                 previous = payload.get('previous')
@@ -225,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == '/api/config':
-            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 3, 'features': ['interpret', 'build-brief', 'suggest-layout']})
+            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 4, 'features': ['interpret', 'build-brief', 'plan-brief', 'validate-scene', 'suggest-layout']})
         if path.startswith('/api/jobs/'):
             with LOCK:
                 job = copy.deepcopy(JOBS.get(path.rsplit('/', 1)[-1]))
@@ -264,13 +275,20 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise ValueError('Expected JSON object')
-            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/suggest-layout': 'suggest-layout', '/api/build-brief': 'build-brief', '/api/build': 'build', '/api/render': 'render'}.get(urlparse(self.path).path)
+            req_path = urlparse(self.path).path
+            if req_path == '/api/validate-scene':
+                scene = Scene.model_validate(payload.get('scene')).model_dump()
+                errors = validate(scene)
+                return self.send_json({'valid': not errors, 'errors': errors, 'scene': scene})
+            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/suggest-layout': 'suggest-layout', '/api/build-brief': 'build-brief', '/api/plan-brief': 'plan-brief', '/api/build': 'build', '/api/render': 'render'}.get(req_path)
             if not kind:
                 return self.send_error(404)
             if kind in ('build', 'render'):
                 checked_scene(payload.get('scene'))
-            if kind == 'build-brief':
+            if kind in ('build-brief', 'plan-brief'):
                 DesignBrief.model_validate(payload.get('brief'))
+                if payload.get('previous') is not None:
+                    checked_scene(payload['previous'])
             if kind == 'suggest-layout':
                 DesignBrief.model_validate(payload.get('brief'))
                 if payload.get('previous') is not None:

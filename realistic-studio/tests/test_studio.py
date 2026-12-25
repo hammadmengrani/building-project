@@ -3,10 +3,12 @@ import json
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server import ROOT, checked_scene, checked_edits
+from server import ROOT, checked_scene, checked_edits, run_job
 from geometry import validate
 from one_shot import design, interpret
 DEMO = json.loads((ROOT / 'assets/demo.json').read_text())
@@ -17,6 +19,19 @@ class LayoutTests(unittest.TestCase):
         scene = checked_scene(DEMO)
         self.assertEqual(7, len(scene['rooms']))
         self.assertEqual([], validate(scene))
+
+    def test_plan_brief_returns_editable_scene_without_blender(self):
+        brief = json.loads((ROOT / 'assets/l-courtyard-brief.json').read_text())
+        jobs = {'floorplan-test': {'id': 'floorplan-test', 'status': 'queued'}}
+        with tempfile.TemporaryDirectory() as output, \
+                patch('server.OUTPUT', Path(output)), \
+                patch('server.JOBS', jobs), \
+                patch('server.shutil.which', side_effect=AssertionError('Floor-map planning must not require Blender')):
+            run_job('floorplan-test', 'plan-brief', {'brief': brief})
+
+            self.assertEqual('complete', jobs['floorplan-test']['status'])
+            self.assertEqual([], validate(jobs['floorplan-test']['scene']))
+            self.assertTrue((Path(output) / 'floorplan-test' / 'scene.json').is_file())
 
     def test_overlap_and_unreachable_room_block_generation(self):
         bad = copy.deepcopy(DEMO)

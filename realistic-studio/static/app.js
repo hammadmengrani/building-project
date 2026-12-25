@@ -25,7 +25,11 @@ const state = {
   pendingBrief: null,
   pendingPrevious: null,
   pendingPrompt: '',
-  lastBrief: null
+  lastBrief: null,
+  workspaceMode: '3d',
+  has3d: false,
+  fpSelectedId: null,
+  fpBaselineScene: null
 };
 const viewport = $('viewport');
 let renderer;
@@ -687,7 +691,7 @@ async function api(path, payload) {
 }
 function setBusy(busy, button) {
   state.busy = busy;
-  for (const id of['render', 'export-glb', 'export-blend', 'open', 'rebuild-interior', 'enter-room', 'normal-view', 'chat-send', 'load-example', 'start']) {
+  for (const id of['render', 'export-glb', 'export-blend', 'open', 'rebuild-interior', 'enter-room', 'normal-view', 'chat-send', 'load-example', 'start', 'build-from-floorplan']) {
     const el = $(id);
     if (el) el.disabled = busy;
   }
@@ -1100,8 +1104,13 @@ function addInterpretation(packet, previous) {
     const confirm = document.createElement('button');
     confirm.type = 'button';
     confirm.className = 'primary';
-    confirm.textContent = previous ? 'Haan, changes apply karo' : 'Haan, start kardo';
+    confirm.textContent = previous ? 'Seedha 3D update karo' : 'Seedha 3D banao';
     confirm.onclick = () => confirmBuild(packet.brief, previous, confirm);
+    const floorPlan = document.createElement('button');
+    floorPlan.type = 'button';
+    floorPlan.className = 'quiet';
+    floorPlan.textContent = 'Pehle 2D Floor Map dikhao';
+    floorPlan.onclick = () => prepareFloorMap(packet.brief, previous, floorPlan);
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.className = 'quiet';
@@ -1112,11 +1121,243 @@ function addInterpretation(packet, previous) {
       $('chat-input').value = state.pendingPrompt;
       $('chat-input').focus();
     };
-    actions.append(confirm, edit);
+    actions.append(confirm, floorPlan, edit);
     wrap.append(actions);
   }
   addBubble('ai', wrap);
 }
+const FLOORPLAN_SCALE = 44;
+const FLOORPLAN_PADDING = .65;
+let floorPlanDrag = null;
+let floorPlanValidationSerial = 0;
+function floorPlanLayout() {
+  if (!state.scene) return null;
+  const level = Number($('floorplan-floor').value || 0);
+  if (!level) return { layout: state.scene, level: 0 };
+  const upper = (state.scene.upper_floors || []).find(floor => floor.level === level);
+  return upper ? { layout: upper, level } : { layout: state.scene, level: 0 };
+}
+function updateFloorPlanFloors() {
+  const select = $('floorplan-floor');
+  select.replaceChildren();
+  const ground = document.createElement('option');
+  ground.value = '0';
+  ground.textContent = 'Ground floor';
+  select.append(ground);
+  for (const floor of state.scene?.upper_floors || []) {
+    const option = document.createElement('option');
+    option.value = String(floor.level);
+    option.textContent = floor.name || `Floor ${floor.level + 1}`;
+    select.append(option);
+  }
+  select.value = '0';
+}
+function floorPlanColor(color) {
+  if (!color) return '#c6b99d';
+  return '#' + ['r', 'g', 'b'].map(key => Math.round(Math.max(0, Math.min(1, color[key])) * 255).toString(16).padStart(2, '0')).join('');
+}
+function drawFloorPlan() {
+  const svg = $('floorplan-svg');
+  svg.replaceChildren();
+  const active = floorPlanLayout();
+  if (!active) return;
+  const { layout, level } = active;
+  const scene = state.scene;
+  const scale = FLOORPLAN_SCALE;
+  const padding = FLOORPLAN_PADDING;
+  const width = (scene.width + padding * 2) * scale;
+  const height = (scene.depth + padding * 2) * scale;
+  const ns = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, text = null) => {
+    const node = document.createElementNS(ns, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    if (text !== null) node.textContent = text;
+    return node;
+  };
+  const left = x => (x + padding) * scale;
+  const top = y => (scene.depth - y + padding) * scale;
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  svg.append(el('rect', { x: left(0), y: top(scene.depth), width: scene.width * scale, height: scene.depth * scale, class: 'floorplan-outline' }));
+  for (const room of layout.rooms || []) {
+    const x = left(room.x);
+    const y = top(room.y + room.depth);
+    const w = room.width * scale;
+    const h = room.depth * scale;
+    const fill = room.floor_color ? floorPlanColor(room.floor_color) : '#b9ad91';
+    svg.append(el('rect', { x, y, width: w, height: h, fill, class: 'floorplan-room' }));
+    svg.append(el('text', { x: x + w / 2, y: y + h / 2, class: 'floorplan-room-label' }, room.name || room.kind || 'Room'));
+    svg.append(el('text', { x: x + w / 2, y: y + h / 2 + 14, class: 'floorplan-room-area' }, `${(room.width * room.depth).toFixed(1)} m²`));
+  }
+  for (const opening of layout.openings || []) {
+    const x = left(opening.x);
+    const y = top(opening.y);
+    const attrs = opening.axis === 'x'
+      ? { x1: x, y1: y, x2: x + opening.width * scale, y2: y }
+      : { x1: x, y1: y, x2: x, y2: y - opening.width * scale };
+    svg.append(el('line', { ...attrs, class: `floorplan-opening ${opening.kind}` }));
+  }
+  for (const item of layout.furniture || []) {
+    const centerX = left(item.x + item.width / 2);
+    const centerY = top(item.y + item.depth / 2);
+    const group = el('g', {
+      transform: `translate(${centerX} ${centerY}) rotate(${-item.rotation_deg})`,
+      class: `floorplan-furniture${item.id === state.fpSelectedId ? ' selected' : ''}`,
+      'data-furniture-id': item.id,
+      role: 'button',
+      tabindex: 0,
+      'aria-label': `Move ${item.kind}`
+    });
+    group.append(el('rect', { x: -item.width * scale / 2, y: -item.depth * scale / 2, width: item.width * scale, height: item.depth * scale, rx: 3 }));
+    group.append(el('text', { x: 0, y: 3 }, item.kind.replaceAll('_', ' ')));
+    svg.append(group);
+  }
+  const selected = (layout.furniture || []).find(item => item.id === state.fpSelectedId);
+  $('floorplan-selected').textContent = selected
+    ? `${selected.kind.toUpperCase()} · ${selected.x.toFixed(1)}, ${selected.y.toFixed(1)} m · ${Math.round(selected.rotation_deg)}°`
+    : 'Furniture ko drag karke move karein';
+  $('fp-rot-left').disabled = !selected;
+  $('fp-rot-right').disabled = !selected;
+  $('fp-reset').disabled = !state.fpBaselineScene;
+  $('build-from-floorplan').textContent = state.has3d ? '◈ 3D Update Karein' : '◈ 3D Visualization Banao';
+  $('floorplan-dims').textContent = `${level === 0 ? 'Ground floor' : `Floor ${level + 1}`} · ${scene.width} × ${scene.depth} m`;
+  svg.onpointerdown = event => {
+    const group = event.target.closest('[data-furniture-id]');
+    if (!group) return;
+    const item = (floorPlanLayout()?.layout.furniture || []).find(candidate => candidate.id === group.dataset.furnitureId);
+    if (!item) return;
+    event.preventDefault();
+    state.fpSelectedId = item.id;
+    const point = svg.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const start = point.matrixTransform(svg.getScreenCTM().inverse());
+    floorPlanDrag = { pointerId: event.pointerId, itemId: item.id, x: item.x, y: item.y, startX: start.x, startY: start.y };
+    svg.setPointerCapture(event.pointerId);
+    drawFloorPlan();
+  };
+  svg.onpointermove = event => {
+    if (!floorPlanDrag || floorPlanDrag.pointerId !== event.pointerId) return;
+    const point = svg.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const current = point.matrixTransform(svg.getScreenCTM().inverse());
+    const item = (floorPlanLayout()?.layout.furniture || []).find(candidate => candidate.id === floorPlanDrag.itemId);
+    if (!item) return;
+    item.x = Math.round((floorPlanDrag.x + (current.x - floorPlanDrag.startX) / scale) * 10) / 10;
+    item.y = Math.round((floorPlanDrag.y - (current.y - floorPlanDrag.startY) / scale) * 10) / 10;
+    dirty();
+    drawFloorPlan();
+  };
+  svg.onpointerup = async event => {
+    if (!floorPlanDrag || floorPlanDrag.pointerId !== event.pointerId) return;
+    floorPlanDrag = null;
+    await validateFloorPlan();
+  };
+  svg.onpointercancel = () => { floorPlanDrag = null; };
+}
+async function validateFloorPlan() {
+  if (!state.scene) return false;
+  const serial = ++floorPlanValidationSerial;
+  try {
+    const result = await api('/api/validate-scene', { scene: state.scene });
+    if (serial !== floorPlanValidationSerial) return result.valid;
+    const badge = $('floorplan-status');
+    badge.textContent = result.valid ? 'Valid layout' : (result.errors?.[0] || 'Invalid placement');
+    badge.classList.toggle('invalid', !result.valid);
+    return result.valid;
+  } catch (error) {
+    if (serial === floorPlanValidationSerial) {
+      $('floorplan-status').textContent = error.message || 'Validation failed';
+      $('floorplan-status').classList.add('invalid');
+    }
+    return false;
+  }
+}
+function setWorkspaceMode(mode) {
+  if (mode === '3d' && !state.has3d) return;
+  state.workspaceMode = mode;
+  const isFloorPlan = mode === 'floorplan';
+  document.querySelectorAll('#workspace-mode button').forEach(button => button.classList.toggle('active', button.dataset.workspace === mode));
+  $('workspace-mode').hidden = !state.scene;
+  document.querySelector('[data-workspace="3d"]').disabled = !state.has3d;
+  $('viewport').hidden = isFloorPlan;
+  $('floorplan-panel').hidden = !isFloorPlan;
+  document.querySelectorAll('.view-tabs, #floor-view, #view-mode-label, #normal-view, #fit').forEach(element => { element.hidden = isFloorPlan; });
+  if (isFloorPlan) drawFloorPlan();
+  $('stats').textContent = isFloorPlan ? 'FORM / 2D FLOOR MAP' : 'FORM / 3D WORKSPACE';
+  drawOutliner();
+}
+async function prepareFloorMap(brief, previous, button) {
+  if (state.busy) return;
+  addBubble('user', 'Pehle 2D Floor Map dikhao.');
+  state.pendingBrief = brief;
+  state.pendingPrevious = previous || null;
+  const typing = addTyping('2D floor map tayyar ho raha hai…');
+  const result = await job('plan-brief', { brief, previous: previous || null }, button);
+  typing.remove();
+  if (!result) return;
+  state.scene = result.scene;
+  state.edits = {};
+  state.history = [];
+  state.future = [];
+  state.fpBaselineScene = clone(result.scene);
+  state.fpSelectedId = null;
+  state.has3d = Boolean(model);
+  state.lastBrief = clone(brief);
+  state.pendingBrief = null;
+  state.pendingPrevious = null;
+  state.phase = 'ready';
+  updateFloorPlanFloors();
+  $('workspace-mode').hidden = false;
+  document.querySelector('[data-workspace="3d"]').disabled = !state.has3d;
+  setWorkspaceMode('floorplan');
+  dirty();
+  addBubble('ai', '2D floor map ready hai. Furniture ko drag karke move karein ya rotate buttons use karein; phir “3D Visualization Banao” dabayein.');
+  await validateFloorPlan();
+}
+document.querySelectorAll('#workspace-mode button').forEach(button => {
+  button.onclick = () => setWorkspaceMode(button.dataset.workspace);
+});
+const rotateFloorPlanSelection = delta => {
+  const active = floorPlanLayout();
+  const item = (active?.layout.furniture || []).find(candidate => candidate.id === state.fpSelectedId);
+  if (!item) return;
+  item.rotation_deg = ((item.rotation_deg + delta) % 360 + 360) % 360;
+  dirty();
+  drawFloorPlan();
+  validateFloorPlan();
+};
+$('floorplan-floor').onchange = () => {
+  state.fpSelectedId = null;
+  drawFloorPlan();
+  validateFloorPlan();
+};
+$('fp-rot-left').onclick = () => rotateFloorPlanSelection(-90);
+$('fp-rot-right').onclick = () => rotateFloorPlanSelection(90);
+$('fp-reset').onclick = () => {
+  if (!state.fpBaselineScene) return;
+  state.scene = clone(state.fpBaselineScene);
+  state.fpSelectedId = null;
+  dirty();
+  drawFloorPlan();
+  validateFloorPlan();
+};
+async function buildFromCurrentScene(button = $('build-from-floorplan')) {
+  if (!state.scene || state.busy) return;
+  if (!await validateFloorPlan()) {
+    notice('Floor map mein furniture ki placement valid nahi hai. Invalid position theek karke dobara koshish karein.', true, true);
+    return;
+  }
+  const typing = addTyping('Floor map se 3D visualization ban rahi hai…');
+  const result = await job('build', { scene: state.scene, edits: {} }, button);
+  typing.remove();
+  if (!result) return;
+  await adoptScene(result, true);
+  state.phase = 'ready';
+  addBubble('ai', '3D Visualization ready hai! 2D Floor Map par wapas ja kar furniture adjust kar sakte hain.');
+}
+$('build-from-floorplan').onclick = () => buildFromCurrentScene();
 function addLayoutSuggestions(message, { showRecommended = true } = {}) {
   document.querySelectorAll('.chat-msg.ai').forEach(existing => {
     if (existing.querySelector('.layout-suggestions')) existing.remove();
@@ -1216,7 +1457,7 @@ async function runJob(kind, payload, onStatus) {
     if (['complete', 'failed', 'needs_input'].includes(result.status)) return result;
   }
 }
-async function adoptScene(result) {
+async function adoptScene(result, preserveFloorPlanBaseline = false) {
   state.source = 'groq';
   state.scene = result.scene;
   state.edits = {};
@@ -1225,6 +1466,12 @@ async function adoptScene(result) {
   state.base = '/output/' + result.id;
   state.view = 'exterior';
   state.floor = 'all';
+  state.has3d = true;
+  state.workspaceMode = '3d';
+  state.fpSelectedId = null;
+  if (!preserveFloorPlanBaseline || !state.fpBaselineScene) state.fpBaselineScene = clone(state.scene);
+  updateFloorPlanFloors();
+  setWorkspaceMode('3d');
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === 'exterior'));
   await loadModel();
   dirty();
@@ -1361,6 +1608,12 @@ async function demo() {
     state.base = '/output/example';
     state.view = 'exterior';
     state.floor = 'all';
+    state.has3d = true;
+    state.workspaceMode = '3d';
+    state.fpBaselineScene = clone(state.scene);
+    state.fpSelectedId = null;
+    updateFloorPlanFloors();
+    setWorkspaceMode('3d');
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === 'exterior'));
     await loadModel();
     state.dirty = false;
@@ -1516,6 +1769,12 @@ $('file').onchange = async e => {
       state.history =[];
       state.future =[];
       state.base = '/output/' + result.id;
+      state.has3d = true;
+      state.workspaceMode = '3d';
+      state.fpBaselineScene = clone(result.scene);
+      state.fpSelectedId = null;
+      updateFloorPlanFloors();
+      setWorkspaceMode('3d');
       if (typeof p.prompt === 'string') state.lastPrompt = p.prompt;
       showStudio();
       state.phase = 'ready';

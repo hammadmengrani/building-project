@@ -21,6 +21,7 @@ The example residence is explicitly labelled EXAMPLE RESIDENCE and is generated 
 - Object picking and scene outliner; move/rotate/scale gizmos and numeric properties.
 - Movement/rotation/scale snapping, undo/redo, object reset and color overrides.
 - Exterior, roof-off interior and low-wall cutaway variants.
+- Before building, choose direct 3D generation or preview an editable 2D floor map. Drag or rotate furniture on the map, validate the placements locally, then build/update 3D from those exact coordinates.
 - UV-mapped plaster, stone, timber, tile, grass and fabric with albedo, roughness and normal maps.
 - Rounded edges, window framing, mullions, sills, door handles, entrance canopy and steps, parapets, facade trim, procedural furniture and individual-leaf trees.
 - Project JSON save/open, GLB export with edits, packed Blender project export, viewport PNG screenshot, and a separate Blender Cycles PNG render.
@@ -31,10 +32,11 @@ The example residence is explicitly labelled EXAMPLE RESIDENCE and is generated 
 ## Workflow
 
 1. Inspect the labelled example, or fill in the guided design questions (building footprint, floors and exact room counts) and click Generate with Groq. Enter the house's outer width and depth, including exterior walls; these are not plot dimensions. Typical guided room sizes send per-room maximums as planning preferences; they are not hard guarantees if the requested rooms do not fit. The advanced custom prompt is independent and only includes maximums when the user explicitly requests them. Optional preferences are available in an expandable section. Answers are combined locally and sent in one Groq request.
-2. Groq returns a compact semantic brief: envelope dimensions, shape, room types/counts, preferred areas/zones, attached-bathroom relationships, furniture kinds and colors. It never calculates coordinates. The local planner searches variable partitions, adds connected circulation, calculates exact shared-wall doors and exterior windows, and searches furniture placements with door clearance. The full geometry validator must pass before Blender runs.
-3. Click an object or its outliner entry. Use G / R / S for move / rotate / scale; Q selects, F frames the scene, Esc deselects. Ctrl+Z undoes; Ctrl+Shift+Z redoes.
-4. Save project downloads both the scene and visual overrides. Open validates and rebuilds a saved project. Exports rebuild from this data so edits are included.
-5. Render image runs Cycles at 1200×900 with denoising and 48 samples, using the current view, camera, sun direction and exposure. Its appearance differs from the real-time Three.js renderer. The output dialog provides a download.
+2. Groq returns a compact semantic brief: envelope dimensions, shape, room types/counts, preferred areas/zones, attached-bathroom relationships, furniture kinds and colors. It never calculates coordinates. Choose **Seedha 3D banao** to build immediately, or **Pehle 2D Floor Map dikhao** to inspect and edit the locally planned layout before building.
+3. In the 2D map, select a floor, drag furniture to move it on a 0.1 m grid, and use the rotate buttons. The local geometry validator checks placements; **3D Visualization Banao** builds from the edited map. The workspace tabs let you return to the floor map and update a finished 3D model.
+4. In 3D, click an object or its outliner entry. Use G / R / S for move / rotate / scale; Q selects, F frames the scene, Esc deselects. Ctrl+Z undoes; Ctrl+Shift+Z redoes.
+5. Save project downloads both the scene and visual overrides. Open validates and rebuilds a saved project. Exports rebuild from this data so edits are included.
+6. Render image runs Cycles at 1200×900 with denoising and 48 samples, using the current view, camera, sun direction and exposure. Its appearance differs from the real-time Three.js renderer. The output dialog provides a download.
 
 See the [Software Design Specification](docs/SDS.md) for the architecture flow, API/job lifecycle, building-footprint example, guided test case, matching custom prompt, and known limitations.
 

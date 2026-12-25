@@ -19,7 +19,7 @@
         <p class="landing-eyebrow">ARCHITECTURAL STUDIO</p>
         <h1>Apna ghar,<br>apne alfaaz mein.
         </h1>
-        <p class="landing-sub">Plot size, floors, rooms aur pasand batayein. AI requirements samjhega, aap confirm karenge, phir 3D design build hogi — aur baad mein chat se changes bhi kar sakte hain.</p>
+        <p class="landing-sub">Plot size, floors, rooms aur pasand batayein. AI brief samjhega; aap seedha 3D banwa sakte hain ya pehle editable 2D floor map dekh kar phir 3D build kar sakte hain.</p>
         <form id="prompt-form" class="prompt-hero" novalidate>
           <textarea id="landing-prompt" spellcheck="false" placeholder="Example: Ek do manzila ghar banao, 10 × 12 metre footprint, 2 bedrooms, 1 bathroom aur 1 kitchen. Warm timber floors, sage walls."></textarea>
           <div class="prompt-hero-actions"><button type="button" id="load-example" class="quiet">◎ Load example</button><button type="submit" id="start" class="primary">Start design <span>↗</span></button>
@@ -27,7 +27,7 @@
           <div id="connection" class="connection">Checking local services…
           </div>
         </form>
-        <p class="landing-note">One AI request to understand your brief · Local planner for geometry · Blender for the 3D model</p>
+        <p class="landing-note">One AI request to understand your brief · Local planner for the floor map · Aapki choice par Blender 3D model</p>
       </div>
     </section>
 
@@ -51,6 +51,8 @@
 
       <section class="workspace">
         <div class="viewport-bar">
+          <div class="workspace-mode" id="workspace-mode" role="group" aria-label="Workspace mode" hidden><button type="button" data-workspace="3d" class="active">3D View</button><button type="button" data-workspace="floorplan">2D Floor Map</button>
+          </div>
           <div class="view-tabs" id="views"><button data-view="exterior" class="active">Exterior</button><button data-view="interior">Roof off</button><button data-view="cutaway">Cutaway</button>
           </div>
           <select id="floor-view" aria-label="Floor selection"><option value="all">All floors</option>
@@ -75,6 +77,28 @@
             <p>Chat mein brief likhein aur AI ki summary confirm karein. Us ke baad 3D model yahan dikhega.</p>
           </div>
           <div class="viewport-bottom"><span id="selection-status">No object selected</span><span>Orbit: drag · Pan: right drag · Zoom: scroll</span>
+          </div>
+        </div>
+        <div id="floorplan-panel" class="floorplan-panel" hidden>
+          <div class="floorplan-toolbar">
+            <div class="floorplan-selection">
+              <select id="floorplan-floor" aria-label="Floor plan floor"></select>
+              <span id="floorplan-selected">Furniture ko drag karke move karein</span>
+              <button type="button" id="fp-rot-left" class="quiet small" disabled title="Rotate -90°">↶ -90°</button>
+              <button type="button" id="fp-rot-right" class="quiet small" disabled title="Rotate +90°">↷ +90°</button>
+              <button type="button" id="fp-reset" class="quiet small" disabled title="Reset floor map edits">Reset</button>
+            </div>
+            <div class="floorplan-actions">
+              <span id="floorplan-status" class="floorplan-status">Ready</span>
+              <button type="button" id="build-from-floorplan" class="primary">◈ 3D Visualization Banao</button>
+            </div>
+          </div>
+          <div id="floorplan-canvas-wrap" class="floorplan-canvas-wrap">
+            <svg id="floorplan-svg" aria-label="Interactive 2D floor map"></svg>
+          </div>
+          <div class="floorplan-bottom">
+            <span>Furniture drag karein (0.1 m snap) · Click karke select aur rotate karein</span>
+            <span id="floorplan-dims"></span>
           </div>
         </div>
         <div class="statusbar"><span><i class="dot"></i><span id="status">Ready to design</span></span><span id="stats">FORM / 3D WORKSPACE</span>
