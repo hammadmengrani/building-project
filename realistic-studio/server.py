@@ -1,6 +1,7 @@
 """Local architectural studio. Keys and Blender processes stay on the server."""
 import argparse
 import copy
+import hashlib
 import json
 import mimetypes
 import os
@@ -21,6 +22,8 @@ from one_shot import design, interpret
 from intent import DesignBrief
 from building_plan import suggest_feasible_envelope
 from planner import compile_brief
+from floorplan import analyze_floorplan
+from floorplan_scene import scene_from_floorplan
 from provider_errors import rate_limit_message
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT.parent / '.env')
@@ -72,6 +75,11 @@ def job_update(job_id, **kwargs):
     with LOCK:
         JOBS[job_id].update(kwargs)
 
+
+def _job_layout_variant(job_id):
+    return 1 + int(hashlib.sha256(job_id.encode()).hexdigest()[:8], 16) % 9999
+
+
 def run_job(job_id, kind, payload):
     folder = OUTPUT / job_id
     folder.mkdir()
@@ -90,6 +98,8 @@ def run_job(job_id, kind, payload):
                 language_hint = payload.get('language_hint')
                 if kind == 'interpret':
                     reply = interpret(prompt, previous, bool(previous), os.getenv('GROQ_API_KEY'), os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), language_hint=language_hint)
+                    if reply.ready and reply.brief and previous is None and reply.brief.action != 'palette':
+                        reply.brief.layout_variant = _job_layout_variant(job_id)
                     packet = reply.model_dump()
                     (folder / 'response.json').write_text(json.dumps(packet, indent=2))
                     if not reply.ready or reply.brief is None:
@@ -98,13 +108,31 @@ def run_job(job_id, kind, payload):
                     (folder / 'brief.json').write_text(json.dumps(packet['brief'], indent=2))
                     job_update(job_id, status='complete', message=reply.message, packet=packet)
                     return
-                reply = design(prompt, previous, bool(previous), os.getenv('GROQ_API_KEY'), os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), language_hint=language_hint)
+                reply = design(
+                    prompt, previous, bool(previous), os.getenv('GROQ_API_KEY'),
+                    os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'),
+                    language_hint=language_hint,
+                    layout_variant=_job_layout_variant(job_id) if previous is None else None,
+                )
                 packet = reply.model_dump()
                 (folder / 'response.json').write_text(json.dumps(packet, indent=2))
                 if not reply.ready or reply.scene is None:
                     job_update(job_id, status='needs_input', message=reply.message, packet=packet)
                     return
                 scene = checked_scene(packet['scene'])
+            elif kind == 'floorplan':
+                job_update(job_id, status='running', message='Floor plan image se rooms aur openings extract ho rahe hain…')
+                analysis = analyze_floorplan(payload.get('image'), os.getenv('GROQ_API_KEY'))
+                packet = analysis.model_dump(mode='json')
+                (folder / 'floorplan.json').write_text(json.dumps(packet, indent=2))
+                job_update(job_id, status='complete', message='Floor plan analyzed', packet=packet)
+                return
+            elif kind == 'floorplan-scene':
+                job_update(job_id, status='running', message='Extracted coordinates ko 2D map mein dikhaya ja raha hai…')
+                scene, warnings = scene_from_floorplan(payload.get('packet'))
+                (folder / 'scene.json').write_text(json.dumps(scene, indent=2))
+                job_update(job_id, status='complete', message='Floor map ready', scene=scene, warnings=warnings)
+                return
             elif kind == 'suggest-layout':
                 job_update(job_id, status='running', message='Local planner verified layout option dhoondh raha hai…')
                 previous = payload.get('previous')
@@ -213,6 +241,12 @@ def run_job(job_id, kind, payload):
             job_update(job_id, status='complete', message='Scene ready', scene=scene, edits=edits, packet=packet, model=f'/output/{job_id}/exterior.glb', render=f'/output/{job_id}/render.png' if kind == 'render' else None)
     except Exception as exc:
         # Provider errors may include request details; do not return SDK dumps or secrets.
+        raw_content = getattr(exc, 'raw_content', None)
+        if isinstance(raw_content, str):
+            try:
+                (folder / 'response.raw.txt').write_text(raw_content)
+            except OSError:
+                pass
         name = type(exc).__name__
         if name == 'RateLimitError':
             message = rate_limit_message(exc)
@@ -236,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == '/api/config':
-            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 4, 'features': ['interpret', 'build-brief', 'plan-brief', 'validate-scene', 'suggest-layout']})
+            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 5, 'features': ['interpret', 'build-brief', 'plan-brief', 'validate-scene', 'suggest-layout', 'floorplan']})
         if path.startswith('/api/jobs/'):
             with LOCK:
                 job = copy.deepcopy(JOBS.get(path.rsplit('/', 1)[-1]))
@@ -269,22 +303,29 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('X-Studio-Token') != TOKEN:
             return self.send_json({'message': 'Invalid local session'}, 403)
         try:
+            req_path = urlparse(self.path).path
+            max_size = 9_500_000 if req_path == '/api/floorplan' else 2_000_000
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= 2000000:
+            if not 0 < size <= max_size:
                 raise ValueError('Request too large or empty')
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise ValueError('Expected JSON object')
-            req_path = urlparse(self.path).path
             if req_path == '/api/validate-scene':
                 scene = Scene.model_validate(payload.get('scene')).model_dump()
                 errors = validate(scene)
                 return self.send_json({'valid': not errors, 'errors': errors, 'scene': scene})
-            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/suggest-layout': 'suggest-layout', '/api/build-brief': 'build-brief', '/api/plan-brief': 'plan-brief', '/api/build': 'build', '/api/render': 'render'}.get(req_path)
+            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/suggest-layout': 'suggest-layout', '/api/build-brief': 'build-brief', '/api/plan-brief': 'plan-brief', '/api/build': 'build', '/api/render': 'render', '/api/floorplan': 'floorplan', '/api/floorplan-scene': 'floorplan-scene'}.get(req_path)
             if not kind:
                 return self.send_error(404)
             if kind in ('build', 'render'):
                 checked_scene(payload.get('scene'))
+            if kind == 'floorplan':
+                if not isinstance(payload.get('image'), str):
+                    raise ValueError('Floor plan image upload/attach karein.')
+            if kind == 'floorplan-scene':
+                if not isinstance(payload.get('packet'), dict):
+                    raise ValueError('Analyzed floor plan data missing hai.')
             if kind in ('build-brief', 'plan-brief'):
                 DesignBrief.model_validate(payload.get('brief'))
                 if payload.get('previous') is not None:

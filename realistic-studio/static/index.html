@@ -22,12 +22,16 @@
         <p class="landing-sub">Plot size, floors, rooms aur pasand batayein. AI brief samjhega; aap seedha 3D banwa sakte hain ya pehle editable 2D floor map dekh kar phir 3D build kar sakte hain.</p>
         <form id="prompt-form" class="prompt-hero" novalidate>
           <textarea id="landing-prompt" spellcheck="false" placeholder="Example: Ek do manzila ghar banao, 10 × 12 metre footprint, 2 bedrooms, 1 bathroom aur 1 kitchen. Warm timber floors, sage walls."></textarea>
-          <div class="prompt-hero-actions"><button type="button" id="load-example" class="quiet">◎ Load example</button><button type="submit" id="start" class="primary">Start design <span>↗</span></button>
+          <div class="upload-preview" id="landing-image-preview" hidden><img alt="Floor plan preview"><span class="upload-meta"></span><button type="button" class="upload-remove quiet small" data-remove-upload aria-label="Remove floor plan image">✕</button></div>
+          <p id="landing-upload-note" class="upload-note" role="alert" hidden></p>
+          <div class="prompt-hero-actions">
+            <div class="prompt-hero-tools"><input id="landing-image" type="file" accept="image/png,image/jpeg,image/webp" hidden><button type="button" id="landing-attach" class="quiet attach-action" hidden>▣ Floor plan image upload</button><button type="button" id="load-example" class="quiet">◎ Load example</button></div>
+            <button type="submit" id="start" class="primary">Start design <span>↗</span></button>
           </div>
           <div id="connection" class="connection">Checking local services…
           </div>
         </form>
-        <p class="landing-note">One AI request to understand your brief · Local planner for the floor map · Aapki choice par Blender 3D model</p>
+        <p class="landing-note" id="landing-note">One AI request to understand your brief · Local planner for the floor map · Aapki choice par Blender 3D model</p>
       </div>
     </section>
 
@@ -43,8 +47,11 @@
           </div>
         </div>
         <form id="chat-form" class="chat-composer" novalidate>
+          <div class="upload-preview" id="chat-image-preview" hidden><img alt="Floor plan preview"><span class="upload-meta"></span><button type="button" class="upload-remove quiet small" data-remove-upload aria-label="Remove floor plan image">✕</button></div>
+          <p id="chat-upload-note" class="upload-note" role="alert" hidden></p>
           <textarea id="chat-input" spellcheck="false" placeholder="Message likhein…"></textarea>
           <div class="chat-composer-actions"><span class="chat-hint">Enter to send · Shift+Enter new line</span><button type="submit" id="chat-send" class="primary">Send</button>
+            <input id="chat-image" type="file" accept="image/png,image/jpeg,image/webp" hidden><button type="button" id="chat-attach" class="quiet small attach-action" hidden>▣ Image</button>
           </div>
         </form>
       </aside>

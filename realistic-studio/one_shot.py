@@ -5,10 +5,25 @@ import os
 from groq import Groq
 from pydantic import ValidationError
 from schema import Scene
-from intent import BriefResponse, DesignResult, INTENT_PROMPT
+from intent import BriefResponse, DesignResult, INTENT_PROMPT, sanitize_brief_payload
 from planner import compile_brief, summarize_scene, PlanningError
 
 LANGUAGE_HINT = "Write the reply message in the same language as the user's requirements."
+
+
+class ProviderSchemaError(ValueError):
+    def __init__(self, message, raw_content=None):
+        super().__init__(message)
+        self.raw_content = raw_content
+
+
+def _validation_detail(exc):
+    parts = []
+    for error in exc.errors()[:4]:
+        loc = '.'.join(str(part) for part in error.get('loc', ())) or 'response'
+        parts.append(f"{loc}: {error.get('msg', 'invalid value')}")
+    detail = '; '.join(parts)
+    return detail[:600]
 
 
 def positive_int_env(name, default, minimum=1):
@@ -43,10 +58,19 @@ Schema: """ + json.dumps(BriefResponse.model_json_schema(), separators=(',', ':'
         if choice.finish_reason == 'length':
             raise ValueError('Groq ki response token limit par cut ho gayi. Brief ko aur compact karein ya GROQ_MAX_COMPLETION_TOKENS badhayein. No automatic retry was sent.')
         raise ValueError(f'AI response incomplete thi (finish_reason={choice.finish_reason}). No automatic retry was sent.')
+    raw_content = choice.message.content or ''
     try:
-        reply = BriefResponse.model_validate_json(choice.message.content or '')
-    except ValidationError:
-        raise ValueError('AI response schema incomplete tha. Dobara bhejein ya requirements chhota/saaf likhein. No automatic retry was sent.')
+        payload = json.loads(raw_content)
+    except json.JSONDecodeError:
+        raise ProviderSchemaError('AI response valid JSON nahi tha. Dobara bhejein ya requirements chhota/saaf likhein. No automatic retry was sent. Raw response is saved in this job folder.', raw_content=raw_content) from None
+    try:
+        reply = BriefResponse.model_validate(sanitize_brief_payload(payload))
+    except ValidationError as exc:
+        detail = _validation_detail(exc)
+        raise ProviderSchemaError(
+            f'AI response schema incomplete tha ({detail}). Dobara bhejein ya requirements chhota/saaf likhein. No automatic retry was sent. Raw response is saved in this job folder.',
+            raw_content=raw_content,
+        ) from None
     if reply.ready and reply.brief is None:
         reply.ready = False
         reply.message = 'AI ne requirements samajh li hain lekin is baar mukammal design brief nahi diya. Dobara bhejein ya requirements thodi chhoti/saaf likhein.'
@@ -60,8 +84,10 @@ def brief_from_reply(reply, previous=None):
         raise ValueError('The confirmed brief is missing.')
     return Scene.model_validate(compile_brief(reply.brief, previous))
 
-def design(requirements, previous=None, redesign=False, api_key=None, model_name='openai/gpt-oss-20b', client=None, language_hint=None):
+def design(requirements, previous=None, redesign=False, api_key=None, model_name='openai/gpt-oss-20b', client=None, language_hint=None, layout_variant=None):
     reply = interpret(requirements, previous, redesign, api_key, model_name, client, language_hint)
+    if reply.ready and reply.brief and layout_variant is not None and not previous and reply.brief.action != 'palette':
+        reply.brief.layout_variant = layout_variant
     packet = DesignResult(message=reply.message, ready=reply.ready, assumptions=reply.assumptions, unsupported=reply.unsupported, brief=reply.brief, scene=None)
     if not reply.ready:
         return packet

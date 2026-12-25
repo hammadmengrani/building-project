@@ -29,8 +29,10 @@ const state = {
   workspaceMode: '3d',
   has3d: false,
   fpSelectedId: null,
-  fpBaselineScene: null
+  fpBaselineScene: null,
+  upload: null
 };
+let uploadSerial = 0;
 const viewport = $('viewport');
 let renderer;
 try {
@@ -691,7 +693,7 @@ async function api(path, payload) {
 }
 function setBusy(busy, button) {
   state.busy = busy;
-  for (const id of['render', 'export-glb', 'export-blend', 'open', 'rebuild-interior', 'enter-room', 'normal-view', 'chat-send', 'load-example', 'start', 'build-from-floorplan']) {
+  for (const id of['render', 'export-glb', 'export-blend', 'open', 'rebuild-interior', 'enter-room', 'normal-view', 'chat-send', 'load-example', 'start', 'build-from-floorplan', 'landing-attach', 'chat-attach']) {
     const el = $(id);
     if (el) el.disabled = busy;
   }
@@ -1288,15 +1290,40 @@ function setWorkspaceMode(mode) {
   $('stats').textContent = isFloorPlan ? 'FORM / 2D FLOOR MAP' : 'FORM / 3D WORKSPACE';
   drawOutliner();
 }
+function needsLayoutSuggestion(message) {
+  return Boolean(message?.includes('Local planner could not fit this brief') || message?.includes('Parking/park do not fit the supplied plot'));
+}
 async function prepareFloorMap(brief, previous, button) {
   if (state.busy) return;
   addBubble('user', 'Pehle 2D Floor Map dikhao.');
   state.pendingBrief = brief;
   state.pendingPrevious = previous || null;
+  setBusy(true, button);
   const typing = addTyping('2D floor map tayyar ho raha hai…');
-  const result = await job('plan-brief', { brief, previous: previous || null }, button);
+  let result;
+  try {
+    result = await runJob('plan-brief', { brief, previous: previous || null });
+  } catch (e) {
+    typing.remove();
+    setBusy(false);
+    notice(e.message, true, true);
+    $('status').textContent = 'Action failed';
+    return;
+  }
   typing.remove();
-  if (!result) return;
+  setBusy(false);
+  if (result.status !== 'complete') {
+    if (needsLayoutSuggestion(result.message)) {
+      state.phase = 'clarify';
+      state.pendingBrief = brief;
+      state.pendingPrevious = previous || null;
+      addLayoutSuggestions(result.message);
+      return;
+    }
+    $('status').textContent = result.status === 'needs_input' ? 'Design needs clarification' : 'Generation failed';
+    notice(result.message, true, true);
+    return;
+  }
   state.scene = result.scene;
   state.edits = {};
   state.history = [];
@@ -1316,6 +1343,145 @@ async function prepareFloorMap(brief, previous, button) {
   addBubble('ai', '2D floor map ready hai. Furniture ko drag karke move karein ya rotate buttons use karein; phir “3D Visualization Banao” dabayein.');
   await validateFloorPlan();
 }
+
+function setUploadNote(message) {
+  for (const id of ['landing-upload-note', 'chat-upload-note']) {
+    const element = $(id);
+    element.textContent = message || '';
+    element.hidden = !message;
+  }
+}
+function renderUploadPreview() {
+  for (const prefix of ['landing', 'chat']) {
+    const box = $(`${prefix}-image-preview`);
+    const image = box.querySelector('img');
+    const meta = box.querySelector('.upload-meta');
+    box.hidden = !state.upload;
+    if (state.upload) image.src = state.upload.dataUrl;
+    else image.removeAttribute('src');
+    meta.textContent = state.upload ? `${state.upload.name} · ${state.upload.width} × ${state.upload.height} px` : '';
+  }
+  $('start').firstChild.nodeValue = state.upload ? 'Analyze floor plan ' : 'Start design ';
+  $('chat-send').textContent = state.upload ? 'Analyze' : 'Send';
+}
+function readUpload(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Image file read nahi ho saki.'));
+    reader.readAsDataURL(file);
+  });
+}
+function decodeUpload(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Ye valid image file nahi hai.'));
+    image.src = src;
+  });
+}
+async function prepareUpload(file) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
+    throw new Error('Sirf PNG, JPEG ya WebP floor plan image upload karein.');
+  if (file.size > 25000000) throw new Error('Image 25 MB se bari hai. Chhoti image choose karein.');
+  const original = await readUpload(file);
+  const image = await decodeUpload(original);
+  if (image.naturalWidth < 64 || image.naturalHeight < 64)
+    throw new Error('Floor plan image minimum 64 × 64 pixels honi chahiye.');
+  let width = image.naturalWidth, height = image.naturalHeight, dataUrl = original;
+  if (dataUrl.length > 7500000 || Math.max(width, height) > 3000) {
+    let scale = Math.min(1, 3000 / Math.max(width, height));
+    let compressed = null;
+    for (let attempt = 0; attempt < 8 && !compressed; attempt++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.92, 0.84, 0.74]) {
+        const candidate = canvas.toDataURL('image/jpeg', quality);
+        if (candidate.length <= 7500000) {
+          compressed = { dataUrl: candidate, width: canvas.width, height: canvas.height };
+          break;
+        }
+      }
+      scale *= 0.82;
+    }
+    if (!compressed) throw new Error('Image compress nahi ho saki. Chhoti/clear floor plan image try karein.');
+    ({ dataUrl, width, height } = compressed);
+  }
+  return { dataUrl, width, height, name: file.name || 'floor-plan' };
+}
+async function selectFloorplanImage(file) {
+  if (!file || state.busy) return;
+  const serial = ++uploadSerial;
+  setUploadNote('');
+  try {
+    const upload = await prepareUpload(file);
+    if (serial !== uploadSerial) return;
+    state.upload = upload;
+    renderUploadPreview();
+  } catch (error) {
+    if (serial !== uploadSerial) return;
+    clearFloorplanUpload();
+    setUploadNote(error.message);
+  }
+}
+function clearFloorplanUpload() {
+  uploadSerial++;
+  state.upload = null;
+  $('landing-image').value = '';
+  $('chat-image').value = '';
+  setUploadNote('');
+  renderUploadPreview();
+}
+async function analyzeUploadedFloorplan(typed = '') {
+  if (state.busy || !state.upload) return;
+  if ((state.config?.api_version || 1) < 5) {
+    addBubble('error', 'Purana server chal raha hai. Server restart karke page refresh karein; uploaded floor-plan support available nahi.');
+    return;
+  }
+  if (!state.config?.groq) {
+    addBubble('error', 'GROQ_API_KEY missing hai. Parent .env mein set karke server restart karein.');
+    return;
+  }
+  const upload = state.upload;
+  showStudio();
+  addBubble('user', typed ? `${typed}\nFloor plan image: ${upload.name}` : `Floor plan image: ${upload.name}`);
+  const extracting = addTyping('Uploaded floor plan ko analyze kiya ja raha hai…');
+  const extraction = await job('floorplan', { image: upload.dataUrl }, $('chat-send'));
+  extracting.remove();
+  if (!extraction) return;
+  const converting = addTyping('Extracted room coordinates se 2D map ban raha hai…');
+  const result = await job('floorplan-scene', { packet: extraction.packet }, $('chat-send'));
+  converting.remove();
+  if (!result) return;
+  state.scene = result.scene;
+  state.edits = {};
+  state.history = [];
+  state.future = [];
+  state.source = 'floorplan';
+  state.has3d = false;
+  state.fpBaselineScene = clone(result.scene);
+  state.fpSelectedId = null;
+  state.lastBrief = null;
+  state.phase = 'ready';
+  updateFloorPlanFloors();
+  $('workspace-mode').hidden = false;
+  setWorkspaceMode('floorplan');
+  clearFloorplanUpload();
+  addBubble('ai', result.warnings?.length
+    ? `Map tayyar hai; extracted coordinates/dimensions move nahi ki gayin. Warnings:\n• ${result.warnings.join('\n• ')}`
+    : 'Map tayyar hai. Extracted room coordinates aur dimensions preserve ki gayi hain; ab 2D map inspect karke 3D visualization bana sakte hain.');
+  await validateFloorPlan();
+}
+for (const [buttonId, inputId] of [['landing-attach', 'landing-image'], ['chat-attach', 'chat-image']]) {
+  $(buttonId).onclick = () => $(inputId).click();
+  $(inputId).onchange = event => selectFloorplanImage(event.target.files?.[0]);
+}
+document.querySelectorAll('[data-remove-upload]').forEach(button => button.onclick = clearFloorplanUpload);
 document.querySelectorAll('#workspace-mode button').forEach(button => {
   button.onclick = () => setWorkspaceMode(button.dataset.workspace);
 });
@@ -1346,7 +1512,7 @@ $('fp-reset').onclick = () => {
 async function buildFromCurrentScene(button = $('build-from-floorplan')) {
   if (!state.scene || state.busy) return;
   if (!await validateFloorPlan()) {
-    notice('Floor map mein furniture ki placement valid nahi hai. Invalid position theek karke dobara koshish karein.', true, true);
+    notice('Imported geometry invalid hai. Warnings review karein aur original floor plan ko correct karke dobara upload karein; scene ko automatically move nahi kiya gaya.', true, true);
     return;
   }
   const typing = addTyping('Floor map se 3D visualization ban rahi hai…');
@@ -1536,13 +1702,7 @@ async function confirmBuild(brief, previous, button) {
     const result = await runJob('build-brief', { brief, previous: previous || null });
     typing.remove();
     if (result.status !== 'complete') {
-      if (result.message?.includes('Parking/park do not fit the supplied plot')) {
-        state.pendingBrief = brief;
-        state.pendingPrevious = previous || null;
-        await requestLocalLayoutSuggestion(brief, true);
-        return;
-      }
-      if (result.message?.includes('Local planner could not fit this brief')) {
+      if (needsLayoutSuggestion(result.message)) {
         state.phase = 'clarify';
         state.pendingBrief = brief;
         state.pendingPrevious = previous || null;
@@ -1635,6 +1795,11 @@ async function demo() {
 $('prompt-form').onsubmit = e => {
   e.preventDefault();
   const text = $('landing-prompt').value.trim();
+  if (state.upload) {
+    $('landing-prompt').value = '';
+    analyzeUploadedFloorplan(text);
+    return;
+  }
   if (!text) return;
   $('landing-prompt').value = '';
   submitPrompt(text);
@@ -1643,6 +1808,11 @@ $('load-example').onclick = () => demo();
 $('chat-form').onsubmit = e => {
   e.preventDefault();
   const text = $('chat-input').value.trim();
+  if (state.upload) {
+    $('chat-input').value = '';
+    analyzeUploadedFloorplan(text);
+    return;
+  }
   if (!text) return;
   $('chat-input').value = '';
   submitPrompt(text);
@@ -1905,7 +2075,7 @@ renderer.setAnimationLoop(time => {
 });
 try {
   state.config = await(await fetch('/api/config')).json();
-  const fresh = (state.config.api_version || 1) >= 2;
+  const fresh = (state.config.api_version || 1) >= 5;
   $('connection').textContent = fresh
     ? `${state.config.groq?'● Groq key loaded':'○ Groq key missing'} · ${state.config.blender?'Blender ready':'Blender missing'}`
     : '○ Purana server chal raha hai — terminal mein restart karein';

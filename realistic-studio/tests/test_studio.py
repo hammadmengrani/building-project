@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -10,10 +11,25 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server import ROOT, checked_scene, checked_edits, run_job
 from geometry import validate
-from one_shot import design, interpret
+from one_shot import design, interpret, ProviderSchemaError
+from intent import BriefResponse, DesignBrief
 DEMO = json.loads((ROOT / 'assets/demo.json').read_text())
 
 class LayoutTests(unittest.TestCase):
+
+    def test_new_interpret_job_assigns_stable_non_default_layout_variant(self):
+        brief_data = json.loads((ROOT / 'assets/l-courtyard-brief.json').read_text())
+        reply = BriefResponse(message='Ready', ready=True, brief=DesignBrief.model_validate(brief_data))
+        job_id = 'variant-assignment-test'
+        jobs = {job_id: {'id': job_id, 'status': 'queued'}}
+        with tempfile.TemporaryDirectory() as output, \
+                patch('server.OUTPUT', Path(output)), \
+                patch('server.JOBS', jobs), \
+                patch('server.interpret', return_value=reply):
+            run_job(job_id, 'interpret', {'prompt': 'Two bedroom house'})
+            expected = 1 + int(hashlib.sha256(job_id.encode()).hexdigest()[:8], 16) % 9999
+            self.assertEqual(expected, jobs[job_id]['packet']['brief']['layout_variant'])
+            self.assertEqual(expected, json.loads((Path(output) / job_id / 'brief.json').read_text())['layout_variant'])
 
     def test_demo_has_real_connectivity_and_valid_furniture(self):
         scene = checked_scene(DEMO)
@@ -199,6 +215,69 @@ class InterpretTests(unittest.TestCase):
         self.assertEqual([], reply.unsupported)
         self.assertEqual([], reply.assumptions)
         self.assertEqual(14, reply.brief.width)
+
+    def test_interpret_repairs_common_provider_schema_slips(self):
+        brief = json.loads((ROOT / 'assets/l-courtyard-brief.json').read_text())
+        brief.update(shape='rectangular', action='new design', entrance='center', unexpected_top='x')
+        brief['rooms'][0].update(
+            kind='Living Room', zone='front',
+            furniture=['storage shelves', 'countertop', 'appliances', 'sink', 'Sofa', 'magic_robot'],
+            extra='drop',
+        )
+        brief['rooms'][0]['furniture'].append('Unknown Thing')
+        brief['rooms'][0]['floor_color'] = {**brief['rooms'][0].get('floor_color', {'r': .5, 'g': .5, 'b': .5}), 'hue': 3}
+        brief['materials'] = {'stone': {'finish': 'marble', 'extra': True, 'color': {'r': .5, 'g': .5, 'b': .5, 'alpha': 1}}}
+        packet = {'message': 'theek', 'ready': True, 'brief': brief, 'scene': {'bad': True}, 'extra': 1}
+        reply = self._reply(packet)
+        self.assertTrue(reply.ready)
+        self.assertEqual('rectangle', reply.brief.shape)
+        self.assertEqual('new', reply.brief.action)
+        self.assertEqual('front-center', reply.brief.entrance)
+        room = next(room for room in reply.brief.rooms if room.id == brief['rooms'][0]['id'])
+        self.assertEqual('living', room.kind)
+        self.assertEqual(['wardrobe', 'kitchen', 'basin', 'sofa'], room.furniture)
+
+    def test_interpret_repairs_wood_finish_and_compact_room_kinds(self):
+        brief = json.loads((ROOT / 'assets/l-courtyard-brief.json').read_text())
+        brief['materials'] = {
+            'floor': {'finish': 'wood', 'color': {'r': .75, 'g': .65, 'b': .48}},
+            'wall': {'finish': 'paint'},
+        }
+        brief['rooms'][0]['kind'] = 'lounge'
+        brief['rooms'][3]['kind'] = 'drawingroom'
+        brief['rooms'][4]['kind'] = 'store'
+        packet = {
+            'message': 'Roman Urdu mein design brief tayar kiya gaya hai.',
+            'ready': True,
+            'assumptions': ['ok', '', '   '],
+            'unsupported': [],
+            'brief': brief,
+        }
+        reply = self._reply(packet)
+        self.assertTrue(reply.ready)
+        self.assertEqual('oak', reply.brief.materials.floor.finish)
+        self.assertEqual('plaster', reply.brief.materials.wall.finish)
+        kinds = {room.id: room.kind for room in reply.brief.rooms}
+        self.assertEqual('living', kinds['bed1'])
+        self.assertEqual('living', kinds['living'])
+        self.assertEqual('storage', kinds['kitchen'])
+        self.assertEqual(['ok'], reply.assumptions)
+
+    def test_schema_failure_saves_raw_response_and_reports_field(self):
+        job_id = 'schema-failure-test'
+        jobs = {job_id: {'id': job_id, 'status': 'queued'}}
+        error = ProviderSchemaError(
+            'AI response schema incomplete tha (brief.rooms.0.furniture: bad). No automatic retry was sent.',
+            raw_content='{"bad": "json"',
+        )
+        with tempfile.TemporaryDirectory() as output, \
+                patch('server.OUTPUT', Path(output)), \
+                patch('server.JOBS', jobs), \
+                patch('server.interpret', side_effect=error):
+            run_job(job_id, 'interpret', {'prompt': 'x'})
+            self.assertEqual('failed', jobs[job_id]['status'])
+            self.assertIn('brief.rooms.0.furniture', jobs[job_id]['message'])
+            self.assertEqual('{"bad": "json"', (Path(output) / job_id / 'response.raw.txt').read_text())
 
     def test_interpret_reports_missing_brief_without_crashing(self):
         reply = self._reply({'message': 'Design ready. All requirements explicitly defined here.', 'ready': True, 'assumptions': []})

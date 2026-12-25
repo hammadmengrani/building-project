@@ -2,23 +2,245 @@
 from typing import Literal, get_args
 from PIL import ImageColor
 from pydantic import Field, model_validator, field_validator
-from schema import Data, Color, Response, InteriorStyle, MaterialPalette, Architecture, MaterialKind
+from schema import Data, Color, Response, InteriorStyle, MaterialPalette, MaterialFinish, Architecture, MaterialKind
 FurnitureKind = Literal['bed', 'sofa', 'table', 'chair', 'kitchen', 'wardrobe', 'toilet', 'basin', 'shower', 'plant', 'box', 'cylinder', 'treadmill', 'exercise_bike', 'weight_rack', 'bench', 'car']
+FURNITURE_KINDS = set(get_args(FurnitureKind))
 # Provider vocabulary is normalized before the strict scene contract is applied.
 FURNITURE_ALIASES = {
     'desk': 'table', 'office_desk': 'table', 'work_desk': 'table',
     'dining_table': 'table', 'coffee_table': 'table', 'bedside_table': 'table',
-    'nightstand': 'table', 'reception_desk': 'table',
+    'nightstand': 'table', 'reception_desk': 'table', 'side_table': 'table',
+    'center_table': 'table', 'centre_table': 'table', 'study_table': 'table',
     'office_chair': 'chair', 'dining_chair': 'chair', 'armchair': 'chair',
-    'couch': 'sofa', 'double_bed': 'bed', 'single_bed': 'bed',
-    'closet': 'wardrobe', 'cabinet': 'wardrobe', 'bookshelf': 'wardrobe',
-    'sink': 'basin', 'washbasin': 'basin', 'wash_basin': 'basin',
+    'couch': 'sofa', 'loveseat': 'sofa', 'sectional_sofa': 'sofa', 'sofa_set': 'sofa',
+    'double_bed': 'bed', 'single_bed': 'bed', 'master_bed': 'bed',
+    'closet': 'wardrobe', 'cabinet': 'wardrobe', 'cabinets': 'wardrobe',
+    'bookshelf': 'wardrobe', 'shelf': 'wardrobe', 'shelves': 'wardrobe',
+    'shelving': 'wardrobe', 'storage_shelf': 'wardrobe', 'storage_shelves': 'wardrobe',
+    'storage_cabinet': 'wardrobe', 'storage_cabinets': 'wardrobe',
+    'sink': 'basin', 'washbasin': 'basin', 'wash_basin': 'basin', 'hand_basin': 'basin',
     'kitchen_counter': 'kitchen', 'kitchen_unit': 'kitchen',
-    'potted_plant': 'plant', 'stationary_bike': 'exercise_bike',
-    'exercise_cycle': 'exercise_bike', 'dumbbell_rack': 'weight_rack',
-    'weights_rack': 'weight_rack', 'gym_bench': 'bench',
+    'counter': 'kitchen', 'countertop': 'kitchen', 'counter_top': 'kitchen',
+    'appliance': 'kitchen', 'appliances': 'kitchen', 'kitchen_appliance': 'kitchen',
+    'kitchen_appliances': 'kitchen', 'kitchen_cabinet': 'kitchen',
+    'kitchen_cabinets': 'kitchen', 'fridge': 'kitchen', 'refrigerator': 'kitchen',
+    'stove': 'kitchen', 'oven': 'kitchen', 'microwave': 'kitchen', 'cooktop': 'kitchen',
+    'wc': 'toilet', 'commode': 'toilet', 'bathtub': 'shower', 'bath_tub': 'shower',
+    'potted_plant': 'plant', 'plant_pot': 'plant', 'storage_box': 'box',
+    'storage_boxes': 'box', 'stationary_bike': 'exercise_bike',
+    'exercise_cycle': 'exercise_bike', 'cycling_machine': 'exercise_bike',
+    'dumbbell_rack': 'weight_rack', 'weights_rack': 'weight_rack', 'gym_bench': 'bench',
+}
+ROOM_KIND_ALIASES = {
+    'living_room': 'living', 'livingroom': 'living', 'lounge': 'living',
+    'drawing_room': 'living', 'drawingroom': 'living', 'drawing': 'living',
+    'sitting_room': 'living', 'sittingroom': 'living', 'family_room': 'living',
+    'familyroom': 'living', 'tv_lounge': 'living', 'master_bedroom': 'bedroom',
+    'masterbedroom': 'bedroom', 'master_bed': 'bedroom', 'bed_room': 'bedroom',
+    'kids_bedroom': 'bedroom', 'kidsbedroom': 'bedroom', 'guest_bedroom': 'bedroom',
+    'bath': 'bathroom', 'washroom': 'bathroom', 'restroom': 'bathroom',
+    'toilet': 'bathroom', 'wc': 'bathroom', 'bath_room': 'bathroom',
+    'ensuite': 'bathroom', 'attached_bathroom': 'bathroom',
+    'dining_room': 'dining', 'diningroom': 'dining', 'dining_area': 'dining',
+    'store': 'storage', 'store_room': 'storage', 'storeroom': 'storage',
+    'storage_room': 'storage', 'laundry': 'utility', 'laundry_room': 'utility',
+    'utility_room': 'utility', 'utilityroom': 'utility', 'work_room': 'utility',
+    'home_office': 'office', 'homeoffice': 'office', 'study': 'office',
+    'study_room': 'office', 'studyroom': 'office', 'gymnasium': 'gym', 'home_gym': 'gym',
+    'homegym': 'gym', 'car_parking': 'garage', 'carparking': 'garage',
+    'hallway': 'hall', 'corridor': 'hall', 'circulation': 'hall', 'passage': 'hall',
+    'lobby': 'hall', 'foyer': 'hall', 'entrance_hall': 'hall', 'entrancehall': 'hall',
+    'stairs': 'hall', 'staircase': 'hall', 'stairwell': 'hall',
+    'reception_area': 'reception', 'meeting_room': 'meeting', 'meetingroom': 'meeting',
+    'conference_room': 'meeting', 'conferenceroom': 'meeting',
+}
+MATERIAL_FINISH_ALIASES = {
+    'wood': 'oak', 'wooden': 'oak', 'timber': 'oak', 'hardwood': 'oak',
+    'parquet': 'oak', 'laminate': 'oak', 'plywood': 'oak', 'veneer': 'oak',
+    'tile': 'ceramic', 'tiles': 'ceramic', 'tiled': 'ceramic',
+    'vitrified': 'ceramic', 'porcelain': 'ceramic',
+    'paint': 'plaster', 'painted': 'plaster', 'emulsion': 'plaster',
+    'wallpaint': 'plaster', 'brick': 'terracotta', 'clay': 'terracotta',
+    'cement': 'concrete', 'polishedconcrete': 'concrete',
+    'granite': 'stone', 'quartz': 'stone', 'naturalstone': 'stone',
+    'fabric': 'linen', 'textile': 'linen', 'cloth': 'linen', 'cotton': 'linen',
+    'canvas': 'linen', 'velvet': 'linen',
+}
+SHAPE_ALIASES = {
+    'rectangle': 'rectangle', 'rectangular': 'rectangle', 'rect': 'rectangle',
+    'l': 'L', 'lshape': 'L', 'lshaped': 'L', 'ushape': 'U', 'ushaped': 'U', 'u': 'U',
+}
+STYLE_ALIASES = {
+    'modern': 'modern', 'contemporary': 'modern', 'traditional': 'traditional',
+    'classic': 'traditional', 'industrial': 'industrial', 'coastal': 'coastal',
+    'minimalist': 'minimalist', 'minimal': 'minimalist',
+}
+ACTION_ALIASES = {
+    'new': 'new', 'newdesign': 'new', 'create': 'new', 'design': 'new',
+    'layout': 'layout', 'newlayout': 'layout', 'changelayout': 'layout', 'redesign': 'layout',
+    'palette': 'palette', 'color': 'palette', 'colour': 'palette',
+    'colorchange': 'palette', 'colourchange': 'palette', 'palettechange': 'palette',
 }
 RoomKind = str
+
+
+def _token(value):
+    return '_'.join(value.strip().lower().replace('-', ' ').split())
+
+
+def _compact(value):
+    return ''.join(character for character in value.lower() if character.isalnum())
+
+
+def normalize_furniture_item(item):
+    if not isinstance(item, str):
+        return item
+    key = _token(item)
+    return FURNITURE_ALIASES.get(key, key)
+
+
+def sanitize_brief_payload(value):
+    """Repair common provider output slips before strict Pydantic validation."""
+    if not isinstance(value, dict):
+        return value
+    result = dict(value)
+    result.pop('scene', None)
+    for field in list(result):
+        if field not in BriefResponse.model_fields:
+            result.pop(field)
+    ready = result.get('ready')
+    if isinstance(ready, str) and ready.strip().lower() in ('true', 'false'):
+        result['ready'] = ready.strip().lower() == 'true'
+    for field in ('assumptions', 'unsupported'):
+        items = result.get(field)
+        if items is None:
+            result[field] = []
+        elif isinstance(items, list):
+            result[field] = [
+                item.strip() if isinstance(item, str) else item
+                for item in items
+                if not (isinstance(item, str) and not item.strip())
+            ]
+    brief = result.get('brief')
+    if isinstance(brief, dict):
+        result['brief'] = _sanitize_design_brief(brief)
+    return result
+
+
+def _sanitize_design_brief(value):
+    result = dict(value)
+    for field in list(result):
+        if field not in DesignBrief.model_fields:
+            result.pop(field)
+    shape = result.get('shape')
+    if isinstance(shape, str):
+        result['shape'] = SHAPE_ALIASES.get(_compact(shape), shape)
+    corner = result.get('courtyard_corner')
+    if isinstance(corner, str):
+        key = _compact(corner)
+        result['courtyard_corner'] = {
+            'rearright': 'rear-right', 'backright': 'rear-right',
+            'rearleft': 'rear-left', 'backleft': 'rear-left',
+        }.get(key, corner)
+    entrance = result.get('entrance')
+    if isinstance(entrance, str):
+        result['entrance'] = {
+            'frontleft': 'front-left', 'frontcenter': 'front-center',
+            'frontright': 'front-right', 'center': 'front-center',
+            'centre': 'front-center', 'middle': 'front-center',
+            'front': 'front-center', 'back': 'rear', 'left': 'left', 'right': 'right',
+            'rear': 'rear',
+        }.get(_compact(entrance), entrance)
+    style = result.get('interior_style')
+    if isinstance(style, str):
+        result['interior_style'] = STYLE_ALIASES.get(_token(style), style)
+    action = result.get('action')
+    if isinstance(action, str):
+        result['action'] = ACTION_ALIASES.get(_compact(action), action)
+    if isinstance(result.get('architecture'), dict):
+        result['architecture'] = _filter_model(result['architecture'], Architecture)
+    if isinstance(result.get('materials'), dict):
+        result['materials'] = _sanitize_materials(result['materials'])
+    if isinstance(result.get('rooms'), list):
+        result['rooms'] = [_sanitize_room(room) if isinstance(room, dict) else room for room in result['rooms']]
+    if isinstance(result.get('upper_floors'), list):
+        result['upper_floors'] = [_sanitize_floor(group) if isinstance(group, dict) else group for group in result['upper_floors']]
+    if isinstance(result.get('site'), dict):
+        result['site'] = _filter_model(result['site'], SiteBrief)
+    for field in DEFAULT_BRIEF_COLORS:
+        if isinstance(result.get(field), dict):
+            result[field] = _filter_model(result[field], Color)
+    return result
+
+
+def _sanitize_floor(value):
+    result = _filter_model(value, FloorBrief)
+    if isinstance(result.get('rooms'), list):
+        result['rooms'] = [_sanitize_room(room) if isinstance(room, dict) else room for room in result['rooms']]
+    return result
+
+
+def _sanitize_room(value):
+    result = _filter_model(value, RoomIntent)
+    kind = result.get('kind')
+    if isinstance(kind, str):
+        key = _token(kind)
+        result['kind'] = ROOM_KIND_ALIASES.get(key) or ROOM_KIND_ALIASES.get(key.replace('_', '')) or key
+    zone = result.get('zone')
+    if isinstance(zone, str):
+        result['zone'] = {'back': 'rear', 'front': 'front', 'rear': 'rear', 'any': 'any'}.get(_token(zone), zone)
+    style = result.get('interior_style')
+    if isinstance(style, str):
+        result['interior_style'] = STYLE_ALIASES.get(_token(style), style)
+    if result.get('attached_to') == '':
+        result['attached_to'] = None
+    furniture = result.get('furniture')
+    if isinstance(furniture, list):
+        cleaned = []
+        alias_targets = set()
+        for item in furniture:
+            original = _token(item) if isinstance(item, str) else None
+            item = normalize_furniture_item(item)
+            if isinstance(item, str) and item not in FURNITURE_KINDS:
+                continue
+            if original is not None:
+                if item != original:
+                    if item in cleaned:
+                        continue
+                    alias_targets.add(item)
+                elif item in alias_targets and item in cleaned:
+                    continue
+            cleaned.append(item)
+        result['furniture'] = cleaned[:8]
+    if isinstance(result.get('materials'), dict):
+        result['materials'] = _sanitize_materials(result['materials'])
+    if isinstance(result.get('floor_color'), dict):
+        result['floor_color'] = _filter_model(result['floor_color'], Color)
+    return result
+
+
+def _sanitize_materials(value):
+    result = _filter_model(value, MaterialPalette)
+    for role, item in list(result.items()):
+        if not isinstance(item, dict):
+            continue
+        cleaned = _filter_model(item, MaterialFinish)
+        finish = cleaned.get('finish')
+        if isinstance(finish, str):
+            key = _token(finish)
+            mapped = MATERIAL_FINISH_ALIASES.get(key) or MATERIAL_FINISH_ALIASES.get(key.replace('_', ''))
+            if mapped:
+                cleaned['finish'] = mapped
+            elif key not in MATERIAL_FINISHES:
+                cleaned.pop('finish', None)
+        if isinstance(cleaned.get('color'), dict):
+            cleaned['color'] = _filter_model(cleaned['color'], Color)
+        result[role] = cleaned
+    return result
+
+
+def _filter_model(value, model):
+    return {key: item for key, item in value.items() if key in model.model_fields}
 
 MATERIAL_FINISHES = set(get_args(MaterialKind))
 MATERIAL_MODIFIERS = {'pale', 'light', 'dark', 'warm', 'muted', 'natural'}
