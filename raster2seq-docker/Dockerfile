@@ -94,6 +94,43 @@ elif "ms_deform_attn_core_pytorch(" not in s:
 p.write_text(s)
 PY
 
+
+# CPU timing fallback for Raster2Seq inference.
+RUN python - <<'PY'
+from pathlib import Path
+
+p = Path("predict.py")
+s = p.read_text()
+
+if "import time" not in s:
+    s = "import time\n" + s
+
+old_start = "    starter, ender = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)"
+new_start = "    total_time = 0.0"
+
+old_record = "        starter.record()"
+new_record = "        batch_start = time.perf_counter()"
+
+old_end = """        ender.record()
+        torch.cuda.synchronize()
+        total_time += starter.elapsed_time(ender) / len(data_loader_eval)"""
+
+new_end = """        batch_elapsed = time.perf_counter() - batch_start
+        total_time += batch_elapsed / len(data_loader_eval)"""
+
+for old, new, label in [
+    (old_start, new_start, "CUDA timer initialization"),
+    (old_record, new_record, "CUDA timer start"),
+    (old_end, new_end, "CUDA timer end")
+]:
+    if old not in s:
+        raise RuntimeError(f"Could not find {label} in predict.py")
+    s = s.replace(old, new, 1)
+
+p.write_text(s)
+print("CPU timing patch applied successfully.")
+PY
+
 RUN mkdir -p data/custom_test pred_outputs/custom_cpu
 
 # Default command: run CubiCasa5K pretrained inference on CPU.

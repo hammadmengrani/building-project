@@ -454,6 +454,135 @@ def candidate_score(rooms, brief):
             score += (1 - center) * 0.8
     return score
 
+def _create_openings_graph(scene, brief, door_bias):
+    """Connect rooms directly across shared walls (no mandatory 1.8m spine corridor)."""
+    rooms = scene['rooms']
+    intents = {r.id: r for r in brief.rooms}
+    byid = {r['id']: r for r in rooms}
+    op = []
+    graph = {r['id']: set() for r in rooms}
+
+    def connect(a, b):
+        edge = shared(a, b)
+        if not edge:
+            return False
+        o = opening(edge, 'door', f'door_{len(op) + 1}', rooms, door_bias)
+        if collide_opening(o, op):
+            return False
+        op.append(o)
+        graph[a['id']].add(b['id'])
+        graph[b['id']].add(a['id'])
+        return True
+
+    # 1. Attached bathrooms must connect directly to their parent bedroom.
+    attached_ids = set()
+    for r in rooms:
+        intent = intents.get(r['id'])
+        if intent and intent.attached_to and intent.attached_to in byid:
+            if not connect(r, byid[intent.attached_to]):
+                raise PlanningError('Attached bathroom cannot connect to its bedroom.')
+            attached_ids.add(r['id'])
+
+    # 2. Pick a natural hub room (prefer living/lounge, else front-most non-private room).
+    def hub_key(r):
+        it = intents.get(r['id'])
+        kind = it.kind if it else ''
+        return (0 if kind == 'living' else 1 if kind in ('dining', 'reception') else 2, r['y'], -r['width'] * r['depth'])
+
+    root = min([r for r in rooms if r['id'] not in attached_ids], key=hub_key)
+    visited = {root['id']}
+    queue = [root['id']]
+    # Also mark already-connected attached bathrooms as reachable.
+    for aid in attached_ids:
+        for nb in graph[aid]:
+            if nb in visited:
+                visited.add(aid)
+
+    # Build a spanning tree of shared-wall doors so every room is reachable from root.
+    remaining = {r['id'] for r in rooms} - visited
+    while remaining:
+        progressed = False
+        # Prefer connecting through living/hub rooms first, then by largest shared wall.
+        candidates_edges = []
+        for vid in visited:
+            if vid in attached_ids:
+                continue
+            for rid in remaining:
+                edge = shared(byid[vid], byid[rid])
+                if edge:
+                    is_hub = 0 if (intents.get(vid) and intents[vid].kind == 'living') else 1
+                    span = edge[3] - edge[2]
+                    candidates_edges.append((is_hub, -span, vid, rid))
+        candidates_edges.sort()
+        for _, _, vid, rid in candidates_edges:
+            if connect(byid[vid], byid[rid]):
+                visited.add(rid)
+                remaining.discard(rid)
+                # Pull in any bathroom attached to rid.
+                for nb in list(graph[rid]):
+                    if nb in remaining:
+                        visited.add(nb)
+                        remaining.discard(nb)
+                progressed = True
+                break
+        if not progressed:
+            raise PlanningError('CP-SAT room graph is disconnected; falling back.')
+
+    # 3. Exterior entrance door (prefer requested side & public/hub rooms).
+    options = []
+    for r in rooms:
+        for edge in exposed(r, rooms):
+            axis, fixed, lo, hi = edge
+            if hi - lo < 1.32:
+                continue
+            requested = brief.entrance
+            desired = (
+                axis == 'x' and abs(fixed) < 0.001 if requested.startswith('front')
+                else axis == 'x' and abs(fixed - brief.depth) < 0.001 if requested == 'rear'
+                else axis == 'y' and abs(fixed - (0 if requested == 'left' else brief.width)) < 0.001
+            )
+            if not desired:
+                continue
+            intent = intents.get(r['id'])
+            private = intent and intent.kind in ('bedroom', 'bathroom')
+            score = (10 if private else 0) + (0 if intent and intent.kind == 'living' else 1)
+            score += (
+                lo / brief.width if requested == 'front-left'
+                else (brief.width - hi) / brief.width if requested == 'front-right'
+                else abs((lo + hi) / 2 - brief.width / 2) / brief.width if requested == 'front-center'
+                else 0
+            )
+            options.append((score, r, edge))
+    if not options:
+        raise PlanningError('No usable exterior entrance on the requested side.')
+    for _, r, edge in sorted(options, key=lambda item: item[0]):
+        entry = opening(edge, 'door', 'entrance', rooms, 0.5, True)
+        if not collide_opening(entry, op):
+            op.append(entry)
+            break
+    else:
+        raise PlanningError('Entrance conflicts with another opening.')
+
+    # 4. Exterior windows (one per room where an exposed wall exists).
+    for r in rooms:
+        intent = intents.get(r['id'])
+        choices = []
+        for edge in exposed(r, rooms):
+            if edge[3] - edge[2] < 1.0:
+                continue
+            for fraction in (0.5, 0.2, 0.8):
+                window = opening(edge, 'window', f'window_{len(op) + 1}', rooms, fraction)
+                if window['width'] < 0.4 or collide_opening(window, op):
+                    continue
+                if len(owners(window, rooms)) == 1:
+                    choices.append((edge[3] - edge[2], window))
+        if choices:
+            op.append(max(choices, key=lambda item: item[0])[1])
+        elif intent and intent.kind == 'bedroom':
+            raise PlanningError('Bedroom lacks a usable exterior window.')
+    scene['openings'] = op
+
+
 def _compile_single(data, previous=None):
     brief = data if isinstance(data, DesignBrief) else DesignBrief.model_validate(data)
     if brief.action == 'palette':
@@ -478,6 +607,36 @@ def _compile_single(data, previous=None):
                 f['color'] = brief.accent_color.model_dump()
         return result
     rng = random.Random(brief.layout_variant)
+    # Try template-free OR-Tools CP-SAT room solver first for rectangular single-storey briefs.
+    try:
+        from cpsat_planner import solve_rectangular_rooms
+        cp_rooms = solve_rectangular_rooms(brief, MIN_AREA)
+    except Exception:
+        cp_rooms = None
+    if cp_rooms:
+        for bias in (0.5, 0.25, 0.75):
+            scene = dict(
+                shape=brief.shape,
+                courtyard_corner=brief.courtyard_corner,
+                layout_variant=brief.layout_variant,
+                width=brief.width,
+                depth=brief.depth,
+                wall_color=brief.wall_color.model_dump(),
+                accent_color=brief.accent_color.model_dump(),
+                roof_color=brief.roof_color.model_dump(),
+                rooms=copy.deepcopy(cp_rooms),
+                openings=[],
+                furniture=[],
+            )
+            try:
+                _create_openings_graph(scene, brief, bias)
+                furnish(scene, brief)
+                errors = validate(scene)
+                if not errors:
+                    return scene
+            except PlanningError:
+                continue
+
     scored = [(candidate_score(rooms, brief) + (rng.random() * 0.7 if brief.layout_variant else 0), rooms) for rooms in candidates(brief)]
     ranked = [rooms for _, rooms in sorted(scored, key=lambda item: item[0])]
     failures = []

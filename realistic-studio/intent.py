@@ -397,6 +397,8 @@ class DesignBrief(MaterialIntent):
     site: SiteBrief | None = None
     action: Literal['new', 'layout', 'palette'] = 'new'
     layout_variant: int = Field(default=0, ge=0, le=9999)
+    adjacencies: list[list[str]] = Field(default_factory=list, max_length=20)
+    separations: list[list[str]] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode='before')
     @classmethod
@@ -485,6 +487,7 @@ Use levels=[1,2,3] for three repeated upper floors instead of duplicating the JS
 The local engine adds aligned stairs and lobbies; do not add staircase rooms yourself.
 ceiling_height is clear indoor height. storey_height includes that height PLUS the slab.
 Leave storey_height null unless specified; otherwise use at least ceiling_height + 0.25 metres.
+Do not invent coordinates. Optionally populate adjacencies and separations as short pairs of room IDs expressing architectural intent (for example adjacencies=[["kitchen","lounge"]], separations=[["kitchen","bed1"]]).
 For unspecified upper-floor programs choose a reasonable repeated program and disclose it.
 site contains separate plot dimensions if supplied, parking_spaces, park_area in square metres, pool_width and pool_depth in metres.
 Set both pool dimensions to zero when absent; use 8 × 4 metres if a pool is requested without dimensions.
