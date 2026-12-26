@@ -96,18 +96,18 @@ export default function Workspace({
 
   return (
     <section className="relative flex min-w-0 flex-col bg-canvas">
-      <div className="flex h-[52px] flex-shrink-0 items-center justify-between gap-2.5 border-b border-line bg-[#141c2c] px-4 max-[800px]:px-2">
+      <div className="flex h-[48px] flex-shrink-0 items-center justify-between gap-2.5 border-b border-line/90 bg-[#0b1322] px-4 max-[800px]:px-2">
         <div className="flex items-center gap-2">
           {scene && (
-            <div className="flex flex-shrink-0 gap-0.5 rounded-lg border border-line bg-[#0e1525] p-0.5">
+            <div className="flex flex-shrink-0 gap-0.5 rounded-xl border border-line/80 bg-[#070d18] p-0.5">
               <button
                 type="button"
                 onClick={() => setWorkspaceMode("3d")}
                 disabled={!has3d}
-                className={`rounded-md px-2.5 py-1.5 text-[10px] transition ${
+                className={`rounded-lg px-2.5 py-1.5 text-[10px] font-medium transition ${
                   workspaceMode === "3d"
-                    ? "bg-accent/15 text-accent"
-                    : "text-ink/60 hover:text-ink"
+                    ? "bg-accent/18 text-accent shadow-sm"
+                    : "text-ink/55 hover:text-ink"
                 }`}
               >
                 3D View
@@ -115,10 +115,10 @@ export default function Workspace({
               <button
                 type="button"
                 onClick={() => setWorkspaceMode("floorplan")}
-                className={`rounded-md px-2.5 py-1.5 text-[10px] transition ${
+                className={`rounded-lg px-2.5 py-1.5 text-[10px] font-medium transition ${
                   workspaceMode === "floorplan"
-                    ? "bg-accent/15 text-accent"
-                    : "text-ink/60 hover:text-ink"
+                    ? "bg-accent/18 text-accent shadow-sm"
+                    : "text-ink/55 hover:text-ink"
                 }`}
               >
                 2D Floor Map
@@ -126,7 +126,7 @@ export default function Workspace({
             </div>
           )}
           {!isFloorPlan && (
-            <div className="flex gap-0.5 rounded-lg bg-[#0e1525]/60 p-0.5">
+            <div className="flex gap-0.5 rounded-xl border border-line/70 bg-[#070d18]/80 p-0.5">
               {(
                 [
                   ["exterior", "Exterior"],
@@ -139,9 +139,9 @@ export default function Workspace({
                   type="button"
                   disabled={!scene || busy}
                   onClick={() => setView(value)}
-                  className={`rounded-md px-2.5 py-1.5 text-[11px] transition ${
+                  className={`rounded-lg px-2.5 py-1.5 text-[10.5px] font-medium transition ${
                     view === value
-                      ? "bg-white/10 text-ink"
+                      ? "bg-white/10 text-ink shadow-sm"
                       : "text-muted hover:text-ink"
                   }`}
                 >
@@ -157,7 +157,7 @@ export default function Workspace({
               aria-label="Floor selection"
               value={floor}
               onChange={(event) => setFloor(event.target.value)}
-              className="max-w-[140px] rounded-lg border border-line bg-raised px-2 py-1.5 text-[10px] text-ink outline-none max-[800px]:max-w-[100px]"
+              className="max-w-[140px] rounded-xl border border-line/80 bg-raised/90 px-2.5 py-1.5 text-[10px] font-medium text-ink outline-none transition hover:border-accent/40 max-[800px]:max-w-[100px]"
             >
               <option value="all">All floors</option>
               {Array.from({ length: storeys }, (_, index) => (
@@ -166,14 +166,14 @@ export default function Workspace({
                 </option>
               ))}
             </select>
-            <span className="text-[8px] uppercase tracking-[1.2px] text-muted max-[1150px]:hidden">
+            <span className="rounded-md border border-line/60 bg-white/[0.03] px-2 py-1 text-[8px] font-semibold uppercase tracking-[1.2px] text-muted max-[1150px]:hidden">
               {viewModeLabel}
             </span>
             <button
               type="button"
               disabled={!scene || busy}
               onClick={onNormalView}
-              className="rounded-lg border border-line bg-raised px-2.5 py-1.5 text-[10px] text-ink/80 transition hover:border-accent/40"
+              className="rounded-xl border border-line/80 bg-raised/85 px-2.5 py-1.5 text-[10px] font-medium text-ink/80 transition hover:border-accent/40 hover:text-ink"
             >
               Back to building
             </button>
@@ -181,7 +181,7 @@ export default function Workspace({
               type="button"
               onClick={onFrame}
               title="Frame scene (F)"
-              className="rounded-lg border border-line bg-raised px-2.5 py-1.5 text-[10px] text-ink/80 transition hover:border-accent/40"
+              className="rounded-xl border border-line/80 bg-raised/85 px-2.5 py-1.5 text-[10px] font-medium text-ink/80 transition hover:border-accent/40 hover:text-ink"
             >
               ⌖ Frame
             </button>
@@ -210,7 +210,7 @@ export default function Workspace({
         className={`relative min-h-[350px] flex-1 overflow-hidden bg-[radial-gradient(ellipse_at_50%_40%,#1b2c45,#0b1220)] max-[520px]:min-h-[440px] ${showFloorplan ? "hidden" : ""}`}
       >
           <div className="pointer-events-none absolute inset-x-4 top-4 z-[2] flex items-center justify-between">
-            <div className="pointer-events-auto flex rounded-lg border border-white/10 bg-[#101827]/90 p-1 shadow-lg backdrop-blur">
+            <div className="studio-glass pointer-events-auto flex gap-0.5 rounded-xl p-1 shadow-xl">
               {(
                 [
                   ["wireframe", "◇", "Wireframe"],
@@ -224,54 +224,53 @@ export default function Workspace({
                   type="button"
                   title={label}
                   onClick={() => setShading(value)}
-                  className={`rounded-md px-2 py-1.5 text-[13px] transition ${
+                  className={`rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition ${
                     shading === value
-                      ? "bg-accent/15 text-accent"
-                      : "text-muted hover:text-ink"
+                      ? "bg-accent/18 text-accent shadow-sm"
+                      : "text-muted hover:bg-white/5 hover:text-ink"
                   }`}
                 >
                   {icon}{" "}
-                  <span className="ml-1 align-middle text-[9px] max-[1150px]:hidden">
+                  <span className="ml-1 align-middle text-[9.5px] max-[1150px]:hidden">
                     {label}
                   </span>
                 </button>
               ))}
             </div>
-            <span className="rounded-md bg-[#101827]/85 px-2 py-1.5 text-[8px] tracking-[1px] text-ink/60 max-[800px]:hidden">
+            <span className="studio-glass rounded-lg px-2.5 py-1.5 text-[8.5px] font-semibold uppercase tracking-[1.1px] text-ink/70 max-[800px]:hidden">
               {sceneBadge}
             </span>
           </div>
 
-          <div className="absolute left-4 top-[82px] z-[2] flex flex-col gap-1 rounded-xl border border-white/10 bg-[#101827]/90 p-1.5 shadow-lg backdrop-blur">
+          <div className="studio-glass absolute left-4 top-[76px] z-[2] flex flex-col gap-1 rounded-2xl p-1.5 shadow-xl">
             {(
               [
-                ["select", "↖", "Select (Q)", ArrowUpLeft],
-                ["translate", "✥", "Move (G)", Move],
-                ["rotate", "⟳", "Rotate (R)", RotateCw],
-                ["scale", "⤢", "Scale (S)", Scaling],
+                ["select", "Select (Q)", ArrowUpLeft],
+                ["translate", "Move (G)", Move],
+                ["rotate", "Rotate (R)", RotateCw],
+                ["scale", "Scale (S)", Scaling],
               ] as const
-            ).map(([value, symbol, title, Icon]) => (
+            ).map(([value, title, Icon]) => (
               <button
                 key={value}
                 type="button"
                 title={title}
                 onClick={() => setTool(value)}
-                className={`grid h-9 w-9 place-items-center rounded-lg text-[17px] transition ${
+                className={`grid h-9 w-9 place-items-center rounded-xl transition ${
                   tool === value
-                    ? "bg-accent/15 text-accent"
-                    : "text-ink/65 hover:bg-white/5 hover:text-ink"
+                    ? "bg-accent/20 text-accent shadow-[0_0_12px_rgba(96,165,250,0.2)]"
+                    : "text-ink/65 hover:bg-white/8 hover:text-ink"
                 }`}
               >
-                <Icon size={15} className="hidden" />
-                {symbol}
+                <Icon size={16} strokeWidth={1.8} />
               </button>
             ))}
-            <div className="mx-1 my-1 h-px bg-white/10" />
+            <div className="mx-1.5 my-1 h-px bg-white/10" />
             <button
               type="button"
               title="Undo (Ctrl+Z)"
               onClick={onUndo}
-              className="grid h-9 w-9 place-items-center rounded-lg text-ink/65 transition hover:bg-white/5 hover:text-ink"
+              className="grid h-9 w-9 place-items-center rounded-xl text-ink/65 transition hover:bg-white/8 hover:text-ink"
             >
               <Undo2 size={15} />
             </button>
@@ -279,7 +278,7 @@ export default function Workspace({
               type="button"
               title="Redo (Ctrl+Shift+Z)"
               onClick={onRedo}
-              className="grid h-9 w-9 place-items-center rounded-lg text-ink/65 transition hover:bg-white/5 hover:text-ink"
+              className="grid h-9 w-9 place-items-center rounded-xl text-ink/65 transition hover:bg-white/8 hover:text-ink"
             >
               <Redo2 size={15} />
             </button>

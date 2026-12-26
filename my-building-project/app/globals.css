@@ -2,15 +2,15 @@
 
 :root {
   color-scheme: dark;
-  --bg: #090e1a;
-  --panel: #0f172a;
-  --raised: #172239;
-  --line: #26344d;
-  --ink: #e8eefb;
-  --muted: #8f9fba;
-  --accent: #6ea8fe;
-  --accent-strong: #9ac4ff;
-  --accent-ink: #06162e;
+  --bg: #060b14;
+  --panel: #0b1220;
+  --raised: #131d31;
+  --line: #1f2e49;
+  --ink: #ecf2ff;
+  --muted: #8496b5;
+  --accent: #60a5fa;
+  --accent-strong: #93c5fd;
+  --accent-ink: #041226;
 }
 
 @theme inline {
@@ -70,17 +70,28 @@ a:focus-visible {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #30415f;
+  background: #273754;
   border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #364b70;
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+.studio-glass {
+  background: rgba(11, 18, 32, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .busy-pulse {
