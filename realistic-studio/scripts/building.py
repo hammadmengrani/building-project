@@ -357,7 +357,8 @@ def build(view):
                 if shape == 'cylinder':
                     return cylinder(f['id'] + ' ' + label, size, pos, ma, angle)
                 return box(f['id'] + ' ' + label, size, pos, ma, rounding, angle)
-            detailed = add_detail_furniture(kind, f, BASE, part, tag, fabric, furniture_wood, furniture_frame, white, dark)
+            room_h = next((r.get('height', 2.9) for r in scene['rooms'] if r['id'] == f['room_id']), 2.9)
+            detailed = add_detail_furniture(kind, f, BASE, part, tag, fabric, furniture_wood, furniture_frame, white, dark, room_height=room_h)
             if detailed:
                 pass
             elif kind == 'treadmill':

@@ -108,7 +108,7 @@ def basin_bowl(name,w,d,center,material,angle,tag):
     return mesh_object(name,vertices,faces,center,material,angle,tag)
 
 
-def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal):
+def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal,room_height=2.9):
     x,y,w,d,h,angle=(f['x'],f['y'],f['width'],f['depth'],f['height'],math.radians(f['rotation_deg']))
     def world(dx,dy,z):
         return (x+dx*math.cos(angle)-dy*math.sin(angle),y+dx*math.sin(angle)+dy*math.cos(angle),base+0.035+z)
@@ -158,6 +158,77 @@ def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal):
         part('Mixer tap spout',(0.035,d*0.25,0.035),(0,d*0.22,h+0.15),metal)
         part('Mirror',(w*0.85,0.025,0.65),(0,d*0.48,h+0.52),metal)
         part('Basin drain',(0.06,0.06,0.012),(0,-d*0.04,h-0.125),metal,shape='cylinder')
+        return True
+    if kind=='tv':
+        # Wall-mounted slim flat-screen TV with bezel, display, and soundbar.
+        mount_z=1.18
+        part('TV wall bracket',(w*0.55,0.04,h*0.35),(0,d*0.25,mount_z),metal)
+        part('TV bezel frame',(w,0.04,h),(0,0,mount_z),metal)
+        part('TV screen glass',(w*0.95,0.015,h*0.92),(0,-0.024,mount_z),frame)
+        part('TV status LED',(0.05,0.012,0.012),(0,-0.032,mount_z-h*0.47),white)
+        part('Soundbar',(w*0.72,0.085,0.065),(0,-0.03,mount_z-h*0.58),metal)
+        return True
+    if kind=='media_console':
+        # Low timber media unit with cabinet doors, open shelf, and tabletop TV accent.
+        part('Console plinth',(w*0.96,d*0.9,0.06),(0,0,0.03),metal)
+        part('Console carcass',(w,d,h-0.06),(0,0,(h+0.06)/2),wood)
+        for dx in (-w*0.32,w*0.32):
+            part('Console door',(w*0.31,0.022,h*0.72),(dx,-d*0.505,h*0.54),wood)
+            part('Console handle',(0.09,0.025,0.018),(dx*0.6,-d*0.525,h*0.58),metal)
+        part('Media open shelf',(w*0.31,d*0.82,0.025),(0,-d*0.04,h*0.5),wood)
+        part('Set-top box',(w*0.2,d*0.48,0.045),(0,-d*0.05,h*0.55),metal)
+        part('Soundbar unit',(w*0.58,0.09,0.06),(0,-d*0.18,h+0.03),metal)
+        return True
+    if kind=='ac_unit':
+        # Split AC indoor unit mounted high on the wall with louver vent & display.
+        mount_z=max(2.0,room_height-0.46)
+        part('AC body',(w,d,h),(0,0,mount_z),white)
+        part('AC air intake',(w*0.92,d*0.55,0.02),(0,-d*0.08,mount_z+h*0.49),white)
+        part('AC louver vent',(w*0.88,0.045,0.045),(0,-d*0.49,mount_z-h*0.34),metal)
+        part('AC status display',(0.12,0.015,0.045),(w*0.32,-d*0.505,mount_z-0.02),frame)
+        return True
+    if kind=='ceiling_fan':
+        # Center ceiling fan with downrod, motor canopy, hub, and 3 angled blades.
+        drop_z=max(2.1,room_height-0.28)
+        part('Ceiling canopy',(0.14,0.14,0.06),(0,0,room_height-0.05),white,shape='cylinder')
+        part('Fan downrod',(0.032,0.032,0.22),(0,0,drop_z+0.13),metal,shape='cylinder')
+        part('Fan motor hub',(0.22,0.22,0.085),(0,0,drop_z),metal,shape='cylinder')
+        part('Fan LED kit',(0.16,0.16,0.035),(0,0,drop_z-0.05),white,shape='cylinder')
+        for k in range(3):
+            a=k*math.tau/3
+            bx=math.cos(a)*(w*0.26)
+            by=math.sin(a)*(w*0.26)
+            part('Fan blade',(w*0.42,0.13,0.018),(bx,by,drop_z),white)
+        return True
+    if kind=='fridge':
+        # French-door stainless refrigerator with freezer drawer & vertical handles.
+        part('Fridge body',(w,d,h),(0,0,h/2),metal)
+        part('Freezer drawer',(w*0.96,0.03,h*0.28),(0,-d*0.505,h*0.16),metal)
+        part('Freezer handle',(w*0.65,0.04,0.028),(0,-d*0.54,h*0.25),white)
+        for dx in (-w*0.245,w*0.245):
+            part('Fridge door',(w*0.47,0.03,h*0.66),(dx,-d*0.505,h*0.65),metal)
+            part('Fridge handle',(0.028,0.045,h*0.32),(dx*0.18,-d*0.54,h*0.62),white)
+        part('Water dispenser',(w*0.2,0.018,0.22),(-w*0.25,-d*0.525,h*0.62),frame)
+        return True
+    if kind=='stove':
+        # Freestanding cooking range with oven door, control panel, and 4 burners.
+        part('Range body',(w,d,h*0.92),(0,0,h*0.46),metal)
+        part('Range cooktop',(w,d,0.04),(0,0,h*0.94),frame)
+        part('Oven door',(w*0.92,0.03,h*0.56),(0,-d*0.505,h*0.36),frame)
+        part('Oven handle',(w*0.72,0.04,0.026),(0,-d*0.54,h*0.6),white)
+        part('Control panel',(w*0.96,0.04,0.12),(0,-d*0.48,h*0.84),metal)
+        for dx in (-w*0.24,w*0.24):
+            for dy in (-d*0.2,d*0.18):
+                part('Gas burner',(0.14,0.14,0.02),(dx,dy,h*0.97),metal,shape='cylinder')
+        return True
+    if kind=='washer':
+        # Front-load washing machine with drum glass door and detergent drawer.
+        part('Washer body',(w,d,h),(0,0,h/2),white)
+        part('Washer top panel',(w*0.96,0.028,0.12),(0,-d*0.505,h-0.08),white)
+        part('Detergent drawer',(w*0.26,0.025,0.07),(-w*0.3,-d*0.515,h-0.08),metal)
+        part('Control dial',(0.055,0.03,0.055),(0,-d*0.52,h-0.08),metal,shape='cylinder')
+        part('Drum outer ring',(w*0.58,0.05,w*0.58),(0,-d*0.505,h*0.42),metal)
+        part('Drum glass',(w*0.44,0.025,w*0.44),(0,-d*0.525,h*0.42),frame)
         return True
     return False
 

@@ -53,6 +53,7 @@ RUN python -m pip install \
     plyfile \
     svgpathtools==1.2.4 \
     svgwrite==1.2.1 \
+    plotly \
     pytesseract
 
 # Patch deformable attention to use its PyTorch CPU implementation when

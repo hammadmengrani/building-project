@@ -3,7 +3,7 @@ from typing import Literal, get_args
 from PIL import ImageColor
 from pydantic import Field, model_validator, field_validator
 from schema import Data, Color, Response, InteriorStyle, MaterialPalette, MaterialFinish, Architecture, MaterialKind
-FurnitureKind = Literal['bed', 'sofa', 'table', 'chair', 'kitchen', 'wardrobe', 'toilet', 'basin', 'shower', 'plant', 'box', 'cylinder', 'treadmill', 'exercise_bike', 'weight_rack', 'bench', 'car']
+FurnitureKind = Literal['bed', 'sofa', 'table', 'chair', 'kitchen', 'wardrobe', 'toilet', 'basin', 'shower', 'plant', 'box', 'cylinder', 'treadmill', 'exercise_bike', 'weight_rack', 'bench', 'car', 'tv', 'media_console', 'ac_unit', 'ceiling_fan', 'fridge', 'stove', 'washer']
 FURNITURE_KINDS = set(get_args(FurnitureKind))
 # Provider vocabulary is normalized before the strict scene contract is applied.
 FURNITURE_ALIASES = {
@@ -23,8 +23,11 @@ FURNITURE_ALIASES = {
     'counter': 'kitchen', 'countertop': 'kitchen', 'counter_top': 'kitchen',
     'appliance': 'kitchen', 'appliances': 'kitchen', 'kitchen_appliance': 'kitchen',
     'kitchen_appliances': 'kitchen', 'kitchen_cabinet': 'kitchen',
-    'kitchen_cabinets': 'kitchen', 'fridge': 'kitchen', 'refrigerator': 'kitchen',
-    'stove': 'kitchen', 'oven': 'kitchen', 'microwave': 'kitchen', 'cooktop': 'kitchen',
+    'kitchen_cabinets': 'kitchen', 'refrigerator': 'fridge',
+    'oven': 'stove', 'microwave': 'kitchen', 'cooktop': 'stove',
+    'television': 'tv', 'tv_unit': 'media_console', 'tv_console': 'media_console',
+    'ac': 'ac_unit', 'air_conditioner': 'ac_unit', 'split_ac': 'ac_unit',
+    'fan': 'ceiling_fan', 'washing_machine': 'washer',
     'wc': 'toilet', 'commode': 'toilet', 'bathtub': 'shower', 'bath_tub': 'shower',
     'potted_plant': 'plant', 'plant_pot': 'plant', 'storage_box': 'box',
     'storage_boxes': 'box', 'stationary_bike': 'exercise_bike',
@@ -211,7 +214,7 @@ def _sanitize_room(value):
                 elif item in alias_targets and item in cleaned:
                     continue
             cleaned.append(item)
-        result['furniture'] = cleaned[:8]
+        result['furniture'] = cleaned[:12]
     if isinstance(result.get('materials'), dict):
         result['materials'] = _sanitize_materials(result['materials'])
     if isinstance(result.get('floor_color'), dict):
@@ -304,7 +307,7 @@ class RoomIntent(MaterialIntent):
     minimum_width: float | None = Field(default=None, ge=1.4, le=15)
     zone: Literal['front', 'rear', 'any'] = 'any'
     attached_to: str | None = None
-    furniture: list[FurnitureKind] = Field(default_factory=list, max_length=8)
+    furniture: list[FurnitureKind] = Field(default_factory=list, max_length=12)
     floor_color: Color | None = None
     interior_style: InteriorStyle | None = None
     furniture_scale: float = Field(default=1.0, ge=0.75, le=1.25)
@@ -488,6 +491,7 @@ Set both pool dimensions to zero when absent; use 8 × 4 metres if a pool is req
 When plot dimensions are absent leave them null; local engine calculates required site size
 and discloses it. Open parking, outdoor swimming pools and a park are site features, not indoor rooms.
 Gym furniture kinds: treadmill, exercise_bike, weight_rack, bench.
+Appliance and media kinds: tv, media_console, ac_unit, ceiling_fan, fridge, stove, washer.
 For desks (including reception/office desks) use table; office chairs use chair, sinks use basin.
 Use only the furniture enum in the schema. Do not invent furniture kind names.
 List EACH requested room once per floor program, including each bedroom and bathroom separately. Use kind

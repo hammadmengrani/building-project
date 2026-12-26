@@ -8,13 +8,13 @@ import copy
 import itertools
 import math
 import random
-from geometry import edges, owners, bbox, intersects, validate
+from geometry import edges, owners, bbox, intersects, validate, OVERHEAD_KINDS
 from intent import DesignBrief
 
 class PlanningError(ValueError):
     pass
 MIN_AREA = {'bedroom': 9.0, 'bathroom': 2.5, 'living': 10.0, 'kitchen': 5.0, 'dining': 6.0, 'office': 6.0, 'storage': 2.0, 'hall': 0.0, 'gym': 16.0, 'shop': 8.0, 'reception': 8.0, 'meeting': 10.0, 'utility': 3.0, 'garage': 16.0}
-SIZES = {'bed': (1.6, 2.0, 0.65), 'wardrobe': (1.2, 0.6, 2.1), 'sofa': (0.9, 2.0, 0.85), 'table': (1.0, 1.3, 0.75), 'chair': (0.5, 0.5, 0.8), 'kitchen': (2.0, 0.6, 0.9), 'toilet': (0.5, 0.7, 0.75), 'basin': (0.6, 0.5, 0.85), 'shower': (0.9, 0.9, 0.08), 'plant': (0.45, 0.45, 1.1), 'box': (0.65, 0.65, 0.65), 'cylinder': (0.5, 0.5, 0.6), 'treadmill': (0.85, 1.9, 1.35), 'exercise_bike': (0.65, 1.3, 1.25), 'weight_rack': (1.5, 0.55, 1.15), 'bench': (0.65, 1.4, 0.6), 'car': (2.0, 4.4, 1.6)}
+SIZES = {'bed': (1.6, 2.0, 0.65), 'wardrobe': (1.2, 0.6, 2.1), 'sofa': (0.9, 2.0, 0.85), 'table': (1.0, 1.3, 0.75), 'chair': (0.5, 0.5, 0.8), 'kitchen': (2.0, 0.6, 0.9), 'toilet': (0.5, 0.7, 0.75), 'basin': (0.6, 0.5, 0.85), 'shower': (0.9, 0.9, 0.08), 'plant': (0.45, 0.45, 1.1), 'box': (0.65, 0.65, 0.65), 'cylinder': (0.5, 0.5, 0.6), 'treadmill': (0.85, 1.9, 1.35), 'exercise_bike': (0.65, 1.3, 1.25), 'weight_rack': (1.5, 0.55, 1.15), 'bench': (0.65, 1.4, 0.6), 'car': (2.0, 4.4, 1.6), 'tv': (1.45, 0.14, 0.85), 'media_console': (1.6, 0.42, 0.52), 'ac_unit': (1.0, 0.24, 0.32), 'ceiling_fan': (1.2, 1.2, 0.32), 'fridge': (0.78, 0.72, 1.82), 'stove': (0.75, 0.65, 0.9), 'washer': (0.65, 0.65, 0.85)}
 DEFAULTS = {'bedroom': ['bed', 'wardrobe'], 'bathroom': ['toilet', 'basin', 'shower'], 'living': ['sofa', 'table'], 'kitchen': ['kitchen'], 'dining': ['table'], 'office': ['table', 'chair'], 'storage': ['wardrobe'], 'hall': [], 'gym': ['treadmill', 'exercise_bike', 'weight_rack'], 'shop': ['table', 'wardrobe'], 'reception': ['table', 'chair'], 'meeting': ['table', 'chair', 'chair'], 'utility': ['box'], 'garage': ['car']}
 
 def rounded(value):
@@ -368,6 +368,10 @@ def door_approaches(scene, room):
 
 def positions(room, kind):
     w, d, h = SIZES[kind]
+    if kind == 'ceiling_fan':
+        cx = rounded(room['x'] + room['width'] / 2)
+        cy = rounded(room['y'] + room['depth'] / 2)
+        return [dict(x=cx, y=cy, width=w, depth=d, height=min(h, room['height'] - 0.15), rotation_deg=0.0)]
     scale = room.get('furniture_scale', 1.0) if kind in ('bed','sofa','table','wardrobe','chair') else 1.0
     w, d = w*scale, d*scale
     candidates = []
@@ -401,7 +405,7 @@ def furnish(scene, brief):
             viable = []
             for pos in positions(room, kind):
                 rect = bbox(pos)
-                if not any((intersects(rect, approach) for approach in approaches)):
+                if kind in OVERHEAD_KINDS or not any((intersects(rect, approach) for approach in approaches)):
                     viable.append(pos)
             choices.append(viable)
         placed = []
@@ -411,6 +415,7 @@ def furnish(scene, brief):
             nonlocal attempts
             if index == len(wishes):
                 return True
+            kind_i = wishes[index]
             for pos in choices[index]:
                 attempts += 1
                 if attempts > 6000:
@@ -418,7 +423,7 @@ def furnish(scene, brief):
                 rect = bbox(pos)
                 # Leave a little space between furniture instead of packing touching boxes.
                 inflated = (rect[0] - 0.045, rect[1] - 0.045, rect[2] + 0.045, rect[3] + 0.045)
-                if any((intersects(inflated, bbox(other)) for other in placed)):
+                if kind_i not in OVERHEAD_KINDS and any((wishes[j] not in OVERHEAD_KINDS and intersects(inflated, bbox(other)) for j, other in enumerate(placed))):
                     continue
                 placed.append(pos)
                 if search(index + 1):
@@ -428,7 +433,7 @@ def furnish(scene, brief):
         if not search(0):
             raise PlanningError('Cannot furnish ' + room['name'] + ' without blocking access; increase its available area or reduce furniture.')
         for i, (kind, pos) in enumerate(zip(wishes, placed)):
-            color = brief.furniture_color.model_dump() if kind in ('bed', 'sofa', 'chair', 'table') else dict(r=0.9, g=0.9, b=0.87) if kind in ('toilet', 'basin', 'shower') else brief.accent_color.model_dump()
+            color = brief.furniture_color.model_dump() if kind in ('bed', 'sofa', 'chair', 'table', 'media_console') else dict(r=0.9, g=0.9, b=0.87) if kind in ('toilet', 'basin', 'shower', 'ac_unit', 'washer') else dict(r=0.14, g=0.15, b=0.18) if kind in ('tv', 'stove') else dict(r=0.78, g=0.8, b=0.82) if kind == 'fridge' else brief.accent_color.model_dump()
             all_furniture.append(dict(id=f"{room['id']}_f{i + 1}", room_id=room['id'], kind=kind, color=color, **pos))
     scene['furniture'] = all_furniture
 

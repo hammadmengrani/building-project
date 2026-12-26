@@ -89,7 +89,7 @@ class Furniture(Data):
     design_variant: int = Field(default=0, ge=0, le=2)
     id: str
     room_id: str
-    kind: Literal['bed', 'sofa', 'table', 'chair', 'kitchen', 'wardrobe', 'toilet', 'basin', 'shower', 'plant', 'box', 'cylinder', 'treadmill', 'exercise_bike', 'weight_rack', 'bench', 'car']
+    kind: Literal['bed', 'sofa', 'table', 'chair', 'kitchen', 'wardrobe', 'toilet', 'basin', 'shower', 'plant', 'box', 'cylinder', 'treadmill', 'exercise_bike', 'weight_rack', 'bench', 'car', 'tv', 'media_console', 'ac_unit', 'ceiling_fan', 'fridge', 'stove', 'washer']
     x: float
     y: float
     width: float

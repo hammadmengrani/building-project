@@ -1,6 +1,7 @@
 """Pure-Python geometry validation and shared-wall construction."""
 import math
 EPS = 0.025
+OVERHEAD_KINDS = {'ceiling_fan', 'ac_unit'}
 
 def edges(r):
     x, y, w, d = (r['x'], r['y'], r['width'], r['depth'])
@@ -151,12 +152,13 @@ def _validate_floor(scene, stage='complete'):
         b = bbox(f)
         if b[0] < r['x'] + 0.15 - EPS or b[1] < r['y'] + 0.15 - EPS or b[2] > r['x'] + r['width'] - 0.15 + EPS or (b[3] > r['y'] + r['depth'] - 0.15 + EPS):
             err(f['id'] + ' furniture outside room/wall clearance.')
-        for rid, rect, oid in approaches:
-            if rid == r['id'] and intersects(b, rect):
-                err(f['id'] + ' blocks door approach ' + oid)
-        for q in furn[:i]:
-            if q['room_id'] == f['room_id'] and intersects(b, bbox(q)):
-                err(f['id'] + ' overlaps furniture ' + q['id'])
+        if f['kind'] not in OVERHEAD_KINDS:
+            for rid, rect, oid in approaches:
+                if rid == r['id'] and intersects(b, rect):
+                    err(f['id'] + ' blocks door approach ' + oid)
+            for q in furn[:i]:
+                if q['kind'] not in OVERHEAD_KINDS and q['room_id'] == f['room_id'] and intersects(b, bbox(q)):
+                    err(f['id'] + ' overlaps furniture ' + q['id'])
     for color in [scene['wall_color'], scene['accent_color'], scene['roof_color']] + [r['floor_color'] for r in rooms] + [f['color'] for f in furn]:
         if not all((finite(color[k]) and 0 <= color[k] <= 1 for k in ('r', 'g', 'b'))):
             err('RGB channels must be 0–1.')
