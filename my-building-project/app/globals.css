@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg: #090e1a;
+  --panel: #0f172a;
+  --raised: #172239;
+  --line: #26344d;
+  --ink: #e8eefb;
+  --muted: #8f9fba;
+  --accent: #6ea8fe;
+  --accent-strong: #9ac4ff;
+  --accent-ink: #06162e;
+}
+
+@theme inline {
+  --color-canvas: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-ink: var(--accent-ink);
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.4;
+}
+
+select {
+  color-scheme: dark;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #30415f;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.busy-pulse {
+  animation: studio-pulse 1.3s ease-in-out infinite;
+}
+
+@keyframes studio-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.typing-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: studio-typing 1s infinite ease-in-out;
+}
+
+.typing-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes studio-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.floorplan-outline {
+  fill: #101b2f;
+  stroke: #cfe1fa;
+  stroke-width: 3;
+}
+
+.floorplan-room {
+  stroke: #0d1526;
+  stroke-width: 3;
+  fill-opacity: 0.82;
+}
+
+.floorplan-room-label,
+.floorplan-room-area {
+  fill: #0b1324;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.floorplan-room-area {
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.floorplan-opening {
+  stroke: #dbeafe;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.floorplan-opening.window {
+  stroke: #67e8f9;
+  stroke-width: 3;
+}
+
+.floorplan-furniture {
+  cursor: grab;
+  touch-action: none;
+}
+
+.floorplan-furniture:active {
+  cursor: grabbing;
+}
+
+.floorplan-furniture rect {
+  fill: #2f4a6e;
+  stroke: #9cc2f5;
+  stroke-width: 1.5;
+}
+
+.floorplan-furniture.selected rect {
+  fill: #1d4b7a;
+  stroke: #6ea8fe;
+  stroke-width: 3;
+}
+
+.floorplan-furniture text {
+  fill: #eff6ff;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+  font-size: 8px;
+  font-weight: 600;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+input[type="color"] {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px;
+  width: 46px;
+  height: 28px;
+}

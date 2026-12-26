@@ -235,7 +235,7 @@ def run_job(job_id, kind, payload):
                     command.extend(['--presentation', str(folder / 'presentation.json')])
             job_update(job_id, message='Cycles rendering final image…' if kind == 'render' else 'Local layout validated. Building materials and three views…')
             with (folder / 'blender.log').open('w') as log:
-                result = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=1200 if kind == 'render' else max(240, scene.get('storeys',1)*120))
+                result = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=1200 if kind == 'render' else max(360, scene.get('storeys',1)*120))
             if result.returncode:
                 raise ValueError('Blender failed. See this job’s blender.log for details.')
             job_update(job_id, status='complete', message='Scene ready', scene=scene, edits=edits, packet=packet, model=f'/output/{job_id}/exterior.glb', render=f'/output/{job_id}/render.png' if kind == 'render' else None)

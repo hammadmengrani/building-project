@@ -1,0 +1,60 @@
+"use client";
+
+import type { JobResult } from "./types";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function api<T = Record<string, unknown>>(
+  path: string,
+  payload: unknown,
+  token: string,
+): Promise<T> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Studio-Token": token,
+    },
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    if (res.status === 404) {
+      throw new Error(
+        "Purana server chal raha hai — naye endpoints available nahi. Terminal mein Ctrl+C karke ./realistic-studio/run.sh --port 8504 chalayein.",
+      );
+    }
+    throw new Error(
+      `Server ne JSON ke bajaye ${res.status} response diya. Server restart karein.`,
+    );
+  }
+  if (!res.ok) {
+    throw new Error(
+      typeof data.message === "string" ? data.message : "Request failed",
+    );
+  }
+  return data as T;
+}
+
+export async function runJob(
+  kind: string,
+  payload: unknown,
+  token: string,
+  onStatus?: (result: JobResult) => void,
+  interval = 1300,
+): Promise<JobResult> {
+  const created = await api<{ id: string }>(`/api/${kind}`, payload, token);
+  for (;;) {
+    await sleep(interval);
+    const result = (await (
+      await fetch(`/api/jobs/${created.id}`)
+    ).json()) as JobResult;
+    if (onStatus) onStatus(result);
+    if (["complete", "failed", "needs_input"].includes(result.status)) {
+      return result;
+    }
+  }
+}
