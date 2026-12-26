@@ -312,6 +312,39 @@ class RoomIntent(MaterialIntent):
     interior_style: InteriorStyle | None = None
     furniture_scale: float = Field(default=1.0, ge=0.75, le=1.25)
 
+    @field_validator('floor_color', mode='before')
+    @classmethod
+    def normalize_floor_color(cls, value):
+        # Providers occasionally return material/color names as strings instead of RGB dicts.
+        if value is None or isinstance(value, (dict, Color)):
+            return value
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if not text:
+                return None
+            presets = {
+                'oak': dict(r=0.62, g=0.45, b=0.28),
+                'timber': dict(r=0.60, g=0.43, b=0.26),
+                'wood': dict(r=0.58, g=0.41, b=0.25),
+                'walnut': dict(r=0.38, g=0.27, b=0.18),
+                'ceramic': dict(r=0.80, g=0.79, b=0.75),
+                'tile': dict(r=0.78, g=0.77, b=0.73),
+                'stone': dict(r=0.79, g=0.77, b=0.72),
+                'marble': dict(r=0.88, g=0.87, b=0.84),
+                'concrete': dict(r=0.62, g=0.62, b=0.60),
+                'terracotta': dict(r=0.72, g=0.42, b=0.30),
+                'white': dict(r=0.92, g=0.91, b=0.88),
+                'cream': dict(r=0.92, g=0.88, b=0.78),
+                'beige': dict(r=0.84, g=0.78, b=0.68),
+                'grey': dict(r=0.62, g=0.64, b=0.66),
+                'gray': dict(r=0.62, g=0.64, b=0.66),
+            }
+            for key, rgb in presets.items():
+                if key in text:
+                    return rgb
+            return None
+        return value
+
     @field_validator('kind', mode='before')
     @classmethod
     def normalize_circulation_kind(cls, value):

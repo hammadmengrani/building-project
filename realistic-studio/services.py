@@ -32,8 +32,28 @@ def electrical_plan(layout):
     by_id = {r['id']: r for r in rooms}
     anchor = next((r for r in rooms if r['id'] == 'floor_lobby'), rooms[0])
     board = [anchor['x'] + 0.2, anchor['y'] + 0.15, 1.5]
-    devices = [dict(id='distribution_board', kind='board', point=board)]
-    routes = []
+    # Utility meter & main breaker near the front entrance (concept exterior entry point).
+    entrance = next((o for o in layout['openings'] if o.get('entrance')), None)
+    if entrance:
+        mx = max(0.25, min(layout.get('width', anchor['x'] + anchor['width']) - 0.25, entrance['x'] + 0.85))
+        my = max(0.08, entrance['y'] + 0.08)
+    else:
+        mx, my = max(0.2, anchor['x'] + 0.2), max(0.08, anchor['y'])
+    utility_meter = [mx, my, 1.5]
+    main_breaker = [mx, my, 1.15]
+    earth_pit = [mx, max(0.0, my - 0.45), 0.05]
+
+    devices = [
+        dict(id='utility_meter', kind='meter', point=utility_meter),
+        dict(id='main_breaker', kind='main_breaker', point=main_breaker),
+        dict(id='earth_pit', kind='earth_pit', point=earth_pit),
+        dict(id='distribution_board', kind='board', point=board),
+    ]
+    routes = [
+        dict(id='main:incoming_feeder', circuit='main_feeder', points=_orthogonal_path(utility_meter, main_breaker, 1.5)),
+        dict(id='main:breaker_to_db', circuit='main_feeder', points=_orthogonal_path(main_breaker, board, max(1.5, anchor['height'] - 0.18))),
+        dict(id='main:earth_bond', circuit='earth', points=_orthogonal_path(earth_pit, board, 0.15)),
+    ]
     from geometry import owners
 
     for room in rooms:
@@ -122,14 +142,36 @@ def electrical_plan(layout):
         k = dev['kind']
         device_counts[k] = device_counts.get(k, 0) + 1
 
+    breakers = [
+        dict(id='mcb_main', label='Main Isolator / MCCB', circuit='main_feeder', note='House main cut-off (concept)'),
+        dict(id='rccb_main', label='RCCB / ELCB', circuit='wet_exhaust', note='Shock & leakage protection (concept)'),
+    ]
+    for circuit_name, label in [
+        ('lighting', 'Lighting & Ceiling Fans MCB'),
+        ('power', 'General Power Sockets MCB'),
+        ('ac', 'Dedicated AC Isolator MCB'),
+        ('tv_data', 'TV / Data Low-Voltage Line'),
+        ('kitchen', 'Kitchen Heavy Appliances MCB'),
+        ('wet_exhaust', 'Bathroom Exhaust MCB'),
+    ]:
+        if circuit_counts.get(circuit_name):
+            breakers.append(dict(
+                id=f'mcb_{circuit_name}',
+                label=label,
+                circuit=circuit_name,
+                routes=circuit_counts[circuit_name],
+            ))
+
     return dict(
         status=STATUS,
         devices=devices,
         routes=routes,
+        breakers=breakers,
         summary=dict(
             circuits=sorted(circuit_counts.keys()),
             circuit_counts=circuit_counts,
             device_counts=device_counts,
+            breaker_count=len(breakers),
             total_devices=len(devices),
             total_routes=len(routes),
         ),

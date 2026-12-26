@@ -358,7 +358,8 @@ def build(view):
                     return cylinder(f['id'] + ' ' + label, size, pos, ma, angle)
                 return box(f['id'] + ' ' + label, size, pos, ma, rounding, angle)
             room_h = next((r.get('height', 2.9) for r in scene['rooms'] if r['id'] == f['room_id']), 2.9)
-            detailed = add_detail_furniture(kind, f, BASE, part, tag, fabric, furniture_wood, furniture_frame, white, dark, room_height=room_h)
+            tv_screen = mat((0.02, 0.025, 0.035), rough=0.06, metal=0.15)
+            detailed = add_detail_furniture(kind, f, BASE, part, tag, fabric, furniture_wood, furniture_frame, white, dark, room_height=room_h, screen=tv_screen)
             if detailed:
                 pass
             elif kind == 'treadmill':

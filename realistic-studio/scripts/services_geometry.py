@@ -9,6 +9,8 @@ from services import electrical_plan, plumbing_plan
 def add_electrical(layout, base, entity, box, cylinder, mat):
     plan = electrical_plan(layout)
     colors = {
+        'main_feeder': mat((0.88, 0.14, 0.14), rough=0.35),
+        'earth': mat((0.18, 0.78, 0.24), rough=0.45),
         'lighting': mat((1.0, 0.56, 0.04), rough=0.4),
         'power': mat((0.04, 0.55, 0.95), rough=0.4),
         'ac': mat((0.62, 0.25, 0.95), rough=0.4),
@@ -24,8 +26,23 @@ def add_electrical(layout, base, entity, box, cylinder, mat):
         entity('electrical:device:' + device['id'], 'Electrical device', pos)
         kind = device['kind']
         if kind == 'board':
-            box('Concept distribution board', (0.38, 0.13, 0.52), pos, plate, True)
-            box('Concept DB breaker row', (0.28, 0.03, 0.18), (pos[0], pos[1] - 0.07, pos[2] + 0.05), dark, True)
+            box('Concept distribution board', (0.42, 0.14, 0.56), pos, plate, True)
+            box('Concept DB door frame', (0.36, 0.025, 0.46), (pos[0], pos[1] - 0.068, pos[2]), dark, True)
+            # Row of colored MCB breaker toggles inside DB.
+            for bi in range(6):
+                bx = pos[0] - 0.125 + bi * 0.05
+                bcol = colors['main_feeder'] if bi == 0 else colors['ac'] if bi == 4 else colors['lighting']
+                box('Concept MCB breaker', (0.032, 0.035, 0.09), (bx, pos[1] - 0.085, pos[2] + 0.08), bcol, True)
+            box('Concept RCCB switch', (0.065, 0.035, 0.09), (pos[0] - 0.08, pos[1] - 0.085, pos[2] - 0.08), colors['wet_exhaust'], True)
+        elif kind == 'meter':
+            box('Concept utility meter box', (0.28, 0.14, 0.36), pos, plate, True)
+            box('Concept meter screen', (0.16, 0.02, 0.09), (pos[0], pos[1] - 0.072, pos[2] + 0.06), dark, True)
+        elif kind == 'main_breaker':
+            box('Concept main breaker box', (0.22, 0.12, 0.24), pos, plate, True)
+            box('Concept main breaker toggle', (0.08, 0.04, 0.09), (pos[0], pos[1] - 0.07, pos[2]), colors['main_feeder'], True)
+        elif kind == 'earth_pit':
+            box('Concept earth pit cover', (0.30, 0.30, 0.06), pos, dark, True)
+            cylinder('Concept earth rod', (0.04, 0.04, 0.14), (pos[0], pos[1], pos[2] + 0.06), colors['earth'])
         elif kind == 'light':
             cylinder('Concept downlight trim', (0.22, 0.22, 0.035), pos, plate)
             cylinder('Concept downlight lens', (0.15, 0.15, 0.018), (pos[0], pos[1], pos[2] - 0.018), colors['lighting'])

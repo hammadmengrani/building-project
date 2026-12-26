@@ -108,7 +108,8 @@ def basin_bowl(name,w,d,center,material,angle,tag):
     return mesh_object(name,vertices,faces,center,material,angle,tag)
 
 
-def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal,room_height=2.9):
+def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal,room_height=2.9,screen=None):
+    screen_mat = screen if screen is not None else metal
     x,y,w,d,h,angle=(f['x'],f['y'],f['width'],f['depth'],f['height'],math.radians(f['rotation_deg']))
     def world(dx,dy,z):
         return (x+dx*math.cos(angle)-dy*math.sin(angle),y+dx*math.sin(angle)+dy*math.cos(angle),base+0.035+z)
@@ -164,7 +165,7 @@ def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal,room
         mount_z=1.18
         part('TV wall bracket',(w*0.55,0.04,h*0.35),(0,d*0.25,mount_z),metal)
         part('TV bezel frame',(w,0.04,h),(0,0,mount_z),metal)
-        part('TV screen glass',(w*0.95,0.015,h*0.92),(0,-0.024,mount_z),frame)
+        part('TV screen glass',(w*0.95,0.015,h*0.92),(0,-0.024,mount_z),screen_mat)
         part('TV status LED',(0.05,0.012,0.012),(0,-0.032,mount_z-h*0.47),white)
         part('Soundbar',(w*0.72,0.085,0.065),(0,-0.03,mount_z-h*0.58),metal)
         return True
@@ -185,7 +186,7 @@ def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal,room
         part('AC body',(w,d,h),(0,0,mount_z),white)
         part('AC air intake',(w*0.92,d*0.55,0.02),(0,-d*0.08,mount_z+h*0.49),white)
         part('AC louver vent',(w*0.88,0.045,0.045),(0,-d*0.49,mount_z-h*0.34),metal)
-        part('AC status display',(0.12,0.015,0.045),(w*0.32,-d*0.505,mount_z-0.02),frame)
+        part('AC status display',(0.12,0.015,0.045),(w*0.32,-d*0.505,mount_z-0.02),screen_mat)
         return True
     if kind=='ceiling_fan':
         # Center ceiling fan with downrod, motor canopy, hub, and 3 angled blades.
@@ -208,13 +209,13 @@ def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal,room
         for dx in (-w*0.245,w*0.245):
             part('Fridge door',(w*0.47,0.03,h*0.66),(dx,-d*0.505,h*0.65),metal)
             part('Fridge handle',(0.028,0.045,h*0.32),(dx*0.18,-d*0.54,h*0.62),white)
-        part('Water dispenser',(w*0.2,0.018,0.22),(-w*0.25,-d*0.525,h*0.62),frame)
+        part('Water dispenser',(w*0.2,0.018,0.22),(-w*0.25,-d*0.525,h*0.62),screen_mat)
         return True
     if kind=='stove':
         # Freestanding cooking range with oven door, control panel, and 4 burners.
         part('Range body',(w,d,h*0.92),(0,0,h*0.46),metal)
-        part('Range cooktop',(w,d,0.04),(0,0,h*0.94),frame)
-        part('Oven door',(w*0.92,0.03,h*0.56),(0,-d*0.505,h*0.36),frame)
+        part('Range cooktop',(w,d,0.04),(0,0,h*0.94),screen_mat)
+        part('Oven door',(w*0.92,0.03,h*0.56),(0,-d*0.505,h*0.36),screen_mat)
         part('Oven handle',(w*0.72,0.04,0.026),(0,-d*0.54,h*0.6),white)
         part('Control panel',(w*0.96,0.04,0.12),(0,-d*0.48,h*0.84),metal)
         for dx in (-w*0.24,w*0.24):
@@ -228,7 +229,7 @@ def add_detail_furniture(kind,f,base,part,tag,fabric,wood,frame,white,metal,room
         part('Detergent drawer',(w*0.26,0.025,0.07),(-w*0.3,-d*0.515,h-0.08),metal)
         part('Control dial',(0.055,0.03,0.055),(0,-d*0.52,h-0.08),metal,shape='cylinder')
         part('Drum outer ring',(w*0.58,0.05,w*0.58),(0,-d*0.505,h*0.42),metal)
-        part('Drum glass',(w*0.44,0.025,w*0.44),(0,-d*0.525,h*0.42),frame)
+        part('Drum glass',(w*0.44,0.025,w*0.44),(0,-d*0.525,h*0.42),screen_mat)
         return True
     return False
 
