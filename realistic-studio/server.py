@@ -407,7 +407,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8504)
-    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--host', default='0.0.0.0')
     args = parser.parse_args()
     if not all(((OUTPUT / 'example' / (mode + '.glb')).exists() for mode in ('exterior', 'interior', 'cutaway'))):
         blender = shutil.which('blender')

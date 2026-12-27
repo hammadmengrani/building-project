@@ -98,7 +98,7 @@ export default function Workspace({
 
   return (
     <section className="relative flex min-w-0 flex-col bg-canvas">
-      <div className="flex h-[48px] flex-shrink-0 items-center justify-between gap-2.5 border-b border-line/90 bg-[#0b1322] px-4 max-[800px]:px-2">
+      <div className="flex h-[52px] flex-shrink-0 items-center justify-between gap-2.5 border-b border-line bg-panel px-4 max-[800px]:px-2">
         <div className="flex items-center gap-2">
           {scene && (
             <div className="flex flex-shrink-0 gap-0.5 rounded-xl border border-line/80 bg-[#070d18] p-0.5">
@@ -211,7 +211,7 @@ export default function Workspace({
       )}
       <div
         ref={viewportRef}
-        className={`relative min-h-[350px] flex-1 overflow-hidden bg-[radial-gradient(ellipse_at_50%_40%,#1b2c45,#0b1220)] max-[520px]:min-h-[440px] ${showFloorplan ? "hidden" : ""}`}
+        className={`relative min-h-[350px] flex-1 overflow-hidden bg-[radial-gradient(ellipse_at_50%_40%,#e9e3d9,#d4cbbd)] max-[520px]:min-h-[440px] ${showFloorplan ? "hidden" : ""}`}
       >
           <div className="pointer-events-none absolute inset-x-4 top-4 z-[2] flex items-center justify-between">
             <div className="studio-glass pointer-events-auto flex gap-0.5 rounded-xl p-1 shadow-xl">

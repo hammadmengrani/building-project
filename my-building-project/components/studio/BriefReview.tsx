@@ -116,7 +116,7 @@ export default function BriefReview({
                     </small>
                   )}
                   {room.attached_to && (
-                    <small className="mt-0.5 block text-[10px] font-normal text-[#8ab4e8]">
+                    <small className="mt-0.5 block text-[10px] font-normal text-accent">
                       ↳ attached to{" "}
                       {rooms.find((candidate) => candidate.id === room.attached_to)
                         ?.name || room.attached_to}
@@ -128,7 +128,7 @@ export default function BriefReview({
                     ? `${room.target_area} / ${room.minimum_area} m²`
                     : `${room.target_area} m² target`}
                 </td>
-                <td className="py-1.5 text-[#93c5fd]">
+                <td className="py-1.5 text-accent">
                   {room.minimum_width != null
                     ? `${room.minimum_width} m`
                     : "—"}
@@ -142,13 +142,13 @@ export default function BriefReview({
   );
 
   return (
-    <div className="grid gap-2.5 rounded-xl border border-[#274468] bg-gradient-to-br from-[#101b30] to-[#0d1424] p-3 shadow-[0_10px_28px_rgba(0,0,0,0.25)]">
+    <div className="grid gap-2.5 rounded-xl border border-line bg-panel p-3 shadow-[0_8px_22px_rgba(70,55,35,0.08)]">
       <div className="flex items-center gap-2.5 border-b border-white/8 pb-2.5">
         <span className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-xl border border-accent/35 bg-accent/10 text-accent">
           <Home size={16} />
         </span>
         <span className="grid min-w-0 gap-0.5">
-          <strong className="font-display text-[14px] font-semibold text-[#e8f1ff]">
+          <strong className="font-display text-[14px] font-semibold text-ink">
             Design brief ready
           </strong>
           <small className="text-[12px] text-muted">
@@ -225,7 +225,7 @@ export default function BriefReview({
           <button
             type="button"
             onClick={() => setNotesOpen((open) => !open)}
-            className="flex w-full items-center gap-1.5 text-left text-[11px] text-[#a5c8f5]"
+            className="flex w-full items-center gap-1.5 text-left text-[11px] text-accent"
           >
             <Info size={11} />
             {packet.unsupported?.length

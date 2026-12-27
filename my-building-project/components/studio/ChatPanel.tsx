@@ -9,6 +9,7 @@ import type {
   UploadImage,
 } from "@/lib/studio/types";
 import BriefReview from "./BriefReview";
+import ClarificationCard from "./ClarificationCard";
 import DesignExplanation from "./DesignExplanation";
 import LayoutSuggestions from "./LayoutSuggestions";
 
@@ -30,6 +31,11 @@ type Props = {
   onOptionA: () => void;
   onPrompt: (prompt: string) => void;
   onCustomSuggestion: () => void;
+  onClarify: (
+    messageId: number,
+    answers: Record<string, string>,
+    summary: string,
+  ) => void;
 };
 
 export default function ChatPanel({
@@ -50,6 +56,7 @@ export default function ChatPanel({
   onOptionA,
   onPrompt,
   onCustomSuggestion,
+  onClarify,
 }: Props) {
   const logRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -96,12 +103,14 @@ export default function ChatPanel({
             <ChatItem
               key={message.id}
               message={message}
+              busy={busy}
               onConfirm={onConfirm}
               onFloorMap={onFloorMap}
               onEditBrief={onEditBrief}
               onOptionA={onOptionA}
               onPrompt={onPrompt}
               onCustomSuggestion={onCustomSuggestion}
+              onClarify={onClarify}
             />
           ))
         )}
@@ -198,20 +207,28 @@ export default function ChatPanel({
 
 function ChatItem({
   message,
+  busy,
   onConfirm,
   onFloorMap,
   onEditBrief,
   onOptionA,
   onPrompt,
   onCustomSuggestion,
+  onClarify,
 }: {
   message: ChatMessage;
+  busy: boolean;
   onConfirm: (brief: Brief, previous: Scene | null) => void;
   onFloorMap: (brief: Brief, previous: Scene | null) => void;
   onEditBrief: (prompt: string) => void;
   onOptionA: () => void;
   onPrompt: (prompt: string) => void;
   onCustomSuggestion: () => void;
+  onClarify: (
+    messageId: number,
+    answers: Record<string, string>,
+    summary: string,
+  ) => void;
 }) {
   const role = message.role;
 
@@ -273,6 +290,17 @@ function ChatItem({
             onOptionA={onOptionA}
             onPrompt={onPrompt}
             onCustom={onCustomSuggestion}
+          />
+        </div>
+      ) : message.kind === "clarification" ? (
+        <div className="w-full">
+          <ClarificationCard
+            text={message.text}
+            questions={message.questions}
+            disabled={busy}
+            onSubmit={(answers, summary) =>
+              onClarify(message.id, answers, summary)
+            }
           />
         </div>
       ) : (

@@ -6,7 +6,7 @@ For an APK without Android Studio, use the **Cloud APK — no Android Studio** i
 
 ## Run locally
 
-Requirements: Node compatible with Expo 57 (Node 22 LTS recommended), Android Studio, Android SDK, JDK required by the generated Gradle project, USB debugging and a physical Android device. Native camera AR cannot be tested using an ordinary emulator or Expo Go.
+Requirements: Node compatible with Expo 58 (Node 22 LTS recommended), Android Studio, Android SDK, JDK required by the generated Gradle project, USB debugging and a physical Android device. Native camera AR cannot be tested using an ordinary emulator or Expo Go.
 
 ```sh
 cd /home/hammad/building-project/form-mobile
@@ -23,16 +23,18 @@ cd /home/hammad/building-project/realistic-studio
 ./run.sh --host 0.0.0.0 --port 8504
 ```
 
-Set Settings → backend address to `http://YOUR_COMPUTER_LAN_IP:8504`. Both devices must share a network and the firewall must permit that port. Never use the computer's `localhost` address on a phone. Only expose this unauthenticated development server on a trusted LAN. No server is started automatically by the app.
+The app connects directly without a test-connection step. A development build reads the computer host from Expo/Metro when available. A standalone Android build defaults to this workspace's LAN address, `http://192.168.1.16:8504`; override `EXPO_PUBLIC_STUDIO_BACKEND_URL` before building if the computer's LAN address changes. iOS simulators use `http://localhost:8504`. Keep the phone and computer on the same Wi-Fi and allow port 8504 through the firewall. The server must listen on `0.0.0.0` for a physical phone to reach it. Only expose this unauthenticated development server on a trusted LAN. No server is started automatically by the app.
 
 ## First test
 
 1. Home → Explore in 3D works with bundled models and no backend/quota.
-2. Preview roof-off, cutaway, orbit and zoom.
+2. Preview exterior, roof-off, cutaway, 2D floor map, room entry, orbit and pinch zoom.
 3. Place in your space checks AR support, then requests camera permission. Scan a textured horizontal surface in good light and tap a detected plane. Rotate, resize or reposition the model.
-4. Connect the backend, build its example without a Groq call, then try a prompt. Updated backend exports `mobile-manifest.json` and clean per-view GLBs. Older jobs need rebuilding.
+4. The app connects directly to the configured backend, builds its example without a Groq call, then can submit a prompt. Updated backend exports `mobile-manifest.json` and clean per-view GLBs. Older jobs need rebuilding.
 
 Vivo Y50 is absent from Google's ARCore supported-device list. Installation and regular 3D are intended to remain available because AR is optional. Actual plane AR needs a supported device. Unsupported/unknown AR results show a fallback message; they do not claim simulated camera overlays are AR.
+
+For camera overlay without ARCore, the mobile app opens the existing marker-based AR Lab in Chrome. Connect the Android phone by USB with USB debugging enabled and run `adb reverse tcp:8504 tcp:8504`; then use Home → **Open marker camera AR**. The page opens on `localhost`, which allows browser camera access, and anchors the model to the printed/on-screen Hiro marker. This is marker tracking, not floor-plane tracking. On a remotely hosted backend, use an HTTPS URL instead because browsers block camera access on ordinary HTTP LAN pages.
 
 ## Architecture and scope
 

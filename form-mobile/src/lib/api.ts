@@ -1,4 +1,4 @@
-import { assetURL, backendURL } from "./model";
+import { assetURL, backendURL, fit } from "./model";
 export type Bounds = { min: number[]; max: number[] };
 export type Model = { uri?: string; asset?: number; bounds: Bounds };
 export type Project = {
@@ -21,20 +21,37 @@ export async function request(
   path: string,
   body?: object,
   token?: string,
+  timeoutMs = 20000,
 ) {
   const control = new AbortController();
-  const timeout = setTimeout(() => control.abort(), 20000);
+  const timeout = setTimeout(() => control.abort(), timeoutMs);
   try {
-    const response = await fetch(backendURL(origin) + path, {
-      signal: control.signal,
-      method: body ? "POST" : "GET",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { "X-Studio-Token": token } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const data = await response.json();
+    let response: Response;
+    try {
+      response = await fetch(backendURL(origin) + path, {
+        signal: control.signal,
+        method: body ? "POST" : "GET",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { "X-Studio-Token": token } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError")
+        throw new Error(`Studio request timed out at ${origin}.`);
+      throw new Error(
+        `Can't reach the studio at ${origin}. Keep the phone and computer on the same Wi-Fi, then start the backend with ./run.sh --host 0.0.0.0 --port 8504.`,
+      );
+    }
+    let data: any;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error(
+        `Studio returned an unreadable response (${response.status}). Check the backend log and try again.`,
+      );
+    }
     if (!response.ok)
       throw new Error(data.message || `Server returned ${response.status}`);
     return data;
@@ -59,6 +76,11 @@ export async function completedProject(
       !/^[\w-]+\.glb$/.test(raw.file)
     )
       continue;
+    if (Number.isFinite(raw.bytes) && raw.bytes > 48 * 1024 * 1024)
+      throw new Error(
+        "This model is too large for the mobile viewer. Rebuild with fewer details or a smaller house.",
+      );
+    fit(raw.bounds, 1);
     views[key] = {
       uri: assetURL(origin, base + "/" + raw.file),
       bounds: raw.bounds,

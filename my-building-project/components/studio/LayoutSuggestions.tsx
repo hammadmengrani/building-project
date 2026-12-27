@@ -45,8 +45,8 @@ export default function LayoutSuggestions({
   ];
 
   return (
-    <div className="grid gap-2 rounded-xl border border-[#2b4a6b] bg-gradient-to-br from-[#13233a] to-[#101827] p-3">
-      <strong className="font-display text-[13px] leading-snug text-[#dbeafe]">
+    <div className="grid gap-2 rounded-xl border border-line bg-panel p-3 shadow-sm">
+      <strong className="font-display text-[13px] leading-snug text-ink">
         Is layout ko fit karne ke liye aap kya prefer karenge?
       </strong>
       <p className="text-[11px] leading-relaxed text-ink/65">

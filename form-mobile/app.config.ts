@@ -6,6 +6,9 @@ export default {
     slug: "form-studio-mobile",
     owner: "hammadmengrani",
     extra: {
+      studioBackendUrl:
+        process.env.EXPO_PUBLIC_STUDIO_BACKEND_URL ??
+        "http://192.168.1.16:8504",
       eas: {
         projectId: "7289d86c-2165-4703-b6d1-32008f6a3d06",
       },

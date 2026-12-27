@@ -60,13 +60,13 @@ export default function DesignExplanation({
   const architecture = scene.architecture as Record<string, any> | undefined;
 
   return (
-    <section className="grid gap-2.5 rounded-xl border border-[#26354b] bg-gradient-to-br from-[#121c2e] to-[#0d1424] p-3 shadow-[0_10px_28px_rgba(0,0,0,0.25)]">
+    <section className="grid gap-2.5 rounded-xl border border-line bg-panel p-3 shadow-[0_8px_22px_rgba(70,55,35,0.08)]">
       <div className="flex items-center gap-2.5 border-b border-white/8 pb-2.5">
         <span className="grid h-7 w-7 place-items-center rounded-lg border border-accent/35 bg-accent/10 text-accent">
           <Home size={14} />
         </span>
         <div className="grid gap-0.5">
-          <strong className="font-display text-[13px] font-semibold text-[#eaf2ff]">
+          <strong className="font-display text-[13px] font-semibold text-ink">
             Design walkthrough
           </strong>
           <small className="text-[11px] text-muted">
@@ -138,7 +138,7 @@ export default function DesignExplanation({
                       <th className="py-1.5 pr-1 text-left font-semibold text-ink/85">
                         {String(room.name || room.kind || "Room")}
                       </th>
-                      <td className="py-1.5 pr-1 text-[#93c5fd]">
+                      <td className="py-1.5 pr-1 text-accent">
                         {width} × {depth} m
                         <br />
                         <small className="text-[10px] text-muted">

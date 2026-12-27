@@ -138,7 +138,7 @@ export default function RightPanel(props: Props) {
       <div className="flex items-center justify-between border-b border-line/80 px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-bold uppercase tracking-[1.2px] text-ink/85">
-            Inspector
+            Layers & details
           </span>
           <span className="rounded-full border border-line/80 bg-raised px-2 py-0.5 text-[9px] font-semibold text-accent">
             {objects.length}
@@ -504,7 +504,7 @@ export default function RightPanel(props: Props) {
       </div>
 
       <div className="flex items-center gap-1.5 border-t border-line/80 bg-[#080e1a]/70 px-4 py-2.5 text-[8.5px] uppercase tracking-[0.9px] text-muted/70">
-        <Box size={10} /> FORM <span className="text-white/20">/</span> Local
+        <Box size={10} /> APNA GHAR <span className="text-muted/50">/</span> Local
         studio workspace
       </div>
     </aside>

@@ -657,7 +657,31 @@ export default function StudioApp() {
       typingId = null;
       if (result.status === "needs_input") {
         setPhase("clarify");
-        addAiText(result.message || "Mazeed tafseel chahiye.");
+        const packet = (result.packet || {}) as Packet;
+        const questions = Array.isArray(packet.questions)
+          ? packet.questions
+          : [];
+        if (questions.length) {
+          const id = ++msgId.current;
+          setMessages((previous) => [
+            ...previous.filter(
+              (item) =>
+                item.kind !== "clarification" && item.kind !== "suggestions",
+            ),
+            {
+              id,
+              role: "ai",
+              kind: "clarification",
+              text:
+                result.message ||
+                packet.message ||
+                "Kuch details confirm karein.",
+              questions,
+            } as ChatMessage,
+          ]);
+        } else {
+          addAiText(result.message || "Mazeed tafseel chahiye.");
+        }
         return;
       }
       if (result.status !== "complete") {
@@ -699,6 +723,9 @@ export default function StudioApp() {
     } else if (phaseRef.current === "editing") {
       await interpretPrompt(text, pendingPreviousRef.current);
     } else if (phaseRef.current === "clarify") {
+      setMessages((previous) =>
+        previous.filter((message) => message.kind !== "clarification"),
+      );
       const combined = pendingPromptRef.current
         ? `${pendingPromptRef.current}\nClarification: ${text}`
         : text;
@@ -708,6 +735,29 @@ export default function StudioApp() {
     } else {
       await interpretPrompt(text, pendingPreviousRef.current || null);
     }
+  };
+
+  const submitClarification = async (
+    messageId: number,
+    answers: Record<string, string>,
+    summary: string,
+  ) => {
+    if (busyRef.current) return;
+    showStudio();
+    setChatPlaceholder("Message likhein…");
+    const basePrompt = pendingPromptRef.current;
+    const combined = basePrompt
+      ? `${basePrompt}\nClarification answers:\n${summary}`
+      : `Clarification answers:\n${summary}`;
+    void answers;
+    setMessages((previous) =>
+      previous.filter(
+        (message) =>
+          message.kind !== "clarification" && message.id !== messageId,
+      ),
+    );
+    addBubble("user", summary);
+    await interpretPrompt(combined, pendingPreviousRef.current);
   };
 
   const addLayoutSuggestions = (
@@ -1542,7 +1592,7 @@ export default function StudioApp() {
     .map((room) => ({ id: String(room.id), name: String(room.name) }));
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas text-ink">
+    <div className="studio-app flex min-h-dvh flex-col text-ink">
       <Header
         inStudio={studioVisible}
         dirty={dirty}
@@ -1584,11 +1634,9 @@ export default function StudioApp() {
       )}
 
       <main
-        className={`grid h-[calc(100dvh-68px)] ${
-          rightOpen
-            ? "grid-cols-[470px_minmax(0,1fr)_320px] max-[1150px]:grid-cols-[400px_minmax(0,1fr)_270px]"
-            : "grid-cols-[470px_minmax(0,1fr)_52px] max-[1150px]:grid-cols-[400px_minmax(0,1fr)_52px]"
-        } max-[800px]:h-[calc(100dvh-62px)] max-[800px]:grid-cols-[300px_minmax(250px,1fr)] max-[520px]:h-auto max-[520px]:flex max-[520px]:flex-col ${
+        className={`studio-editor-grid grid h-[calc(100dvh-62px)] ${
+          rightOpen ? "inspector-open" : "inspector-collapsed"
+        } max-[800px]:h-[calc(100dvh-56px)] max-[520px]:h-auto max-[520px]:flex max-[520px]:flex-col ${
           studioVisible ? "" : "hidden"
         }`}
       >
@@ -1620,6 +1668,9 @@ export default function StudioApp() {
             void submitPrompt(prompt);
           }}
           onCustomSuggestion={customSuggestion}
+          onClarify={(messageId, answers, summary) => {
+            void submitClarification(messageId, answers, summary);
+          }}
         />
 
         <Workspace

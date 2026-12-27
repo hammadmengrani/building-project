@@ -7,10 +7,10 @@ A separate local application in `realistic-studio`, with a Three.js editing view
 From `/home/hammad/building-project`:
 
 ```bash
-./realistic-studio/run.sh --port 8504
+./realistic-studio/run.sh --host 0.0.0.0 --port 8504
 ```
 
-Open http://localhost:8504. The existing parent `venv` is used. Optional Groq limits can be set in `.env` with `GROQ_MAX_CONTEXT_TOKENS` (default `32000`) and `GROQ_MAX_COMPLETION_TOKENS` (default `8000`). For another machine install `requirements.txt` into a Python virtual environment and install Blender on PATH. The parent `.env` supplies `GROQ_API_KEY` and optionally `GROQ_MODEL`; a local `.env` can override these. No key is sent to the browser. Stop the server with Ctrl+C.
+Open http://localhost:8504. The server listens on the local network so the mobile app can reach it; keep this unauthenticated development service on a trusted Wi-Fi. The existing parent `venv` is used. Optional Groq limits can be set in `.env` with `GROQ_MAX_CONTEXT_TOKENS` (default `32000`) and `GROQ_MAX_COMPLETION_TOKENS` (default `8000`). For another machine install `requirements.txt` into a Python virtual environment and install Blender on PATH. The parent `.env` supplies `GROQ_API_KEY` and optionally `GROQ_MODEL`; a local `.env` can override these. No key is sent to the browser. Stop the server with Ctrl+C.
 
 The example residence is explicitly labelled EXAMPLE RESIDENCE and is generated from `assets/demo.json`, without an AI request. Missing example models are built on server startup. Original texture sets are bundled; regenerate them with `python scripts/make_textures.py` if needed. Three.js 0.180.0 and its MIT licence are vendored locally. The optional Google Fonts stylesheet has system-font fallbacks.
 
@@ -64,7 +64,7 @@ Validated the example's seven-room layout, rejection of invalid geometry/transfo
 
 ## Local-planner fix and restarting an existing server
 
-After updating the source, restart your own terminal server once (Ctrl+C, then `./realistic-studio/run.sh --port 8504` from the parent directory) and refresh the browser. An already-running Python process keeps its old imported generation code. This update does not stop or restart an existing server.
+After updating the source, restart your own terminal server once (Ctrl+C, then `./realistic-studio/run.sh --host 0.0.0.0 --port 8504` from the parent directory) and refresh the browser. An already-running Python process keeps its old imported generation code.
 
 The regression suite now includes the actual failed Groq scene (overlaps, misplaced openings and disconnected rooms), a validated replacement for the 14×12 m L-shaped brief, rear-left courtyard reflection, different dimensions and room counts, rectangle/U configurations, attached-bathroom connections, deterministic variants, exact geometry preservation for palette-only edits and impossible-envelope rejection. Fifteen offline tests pass. A Blender build of the replacement produces three GLBs and a packed project in `output/local-l-courtyard/`.
 
@@ -72,7 +72,7 @@ For a zero-API test use Open in the studio and choose `l-courtyard-project.json`
 
 Room target areas are preferences, not guaranteed exact per-room dimensions. Circulation may be split into multiple rectangular rooms. Shape, required room groups, exterior bedroom windows and attached-bath access are checked locally. A brief that cannot fit the current partition vocabulary returns a fitting explanation without deleting requested rooms, substituting the example, or sending another Groq call.
 
-After updating Python files, restart your own server with `./realistic-studio/run.sh --port 8504` from the parent directory, then hard-refresh the browser. An already running Python process retains its old imported prompt and schema.
+After updating Python files, restart your own server with `./realistic-studio/run.sh --host 0.0.0.0 --port 8504` from the parent directory, then hard-refresh the browser. An already running Python process retains its old imported prompt and schema.
 
 ## Detailed interiors and electrical concept
 

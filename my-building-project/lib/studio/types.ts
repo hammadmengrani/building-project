@@ -62,12 +62,30 @@ export type UploadImage = {
 
 export type Brief = Record<string, any>;
 
+export type ClarificationOption = {
+  label: string;
+  value: string;
+  detail?: string | null;
+  recommended: boolean;
+};
+
+export type ClarificationQuestion = {
+  id: string;
+  label: string;
+  question?: string;
+  kind: "number" | "text";
+  unit?: string | null;
+  options: ClarificationOption[];
+  allow_custom: boolean;
+};
+
 export type Packet = {
   ready?: boolean;
   message?: string;
   brief?: Brief;
   assumptions?: string[];
   unsupported?: string[];
+  questions?: ClarificationQuestion[];
   [key: string]: unknown;
 };
 
@@ -126,6 +144,13 @@ export type ChatMessage =
       kind: "suggestions";
       detail: string;
       showRecommended: boolean;
+    }
+  | {
+      id: number;
+      role: "ai";
+      kind: "clarification";
+      text: string;
+      questions: ClarificationQuestion[];
     };
 
 export type NewChatMessage = DistributiveOmit<ChatMessage, "id">;

@@ -5,7 +5,7 @@ import os
 from groq import Groq
 from pydantic import ValidationError
 from schema import Scene
-from intent import BriefResponse, DesignResult, INTENT_PROMPT, sanitize_brief_payload
+from intent import BriefResponse, DesignResult, INTENT_PROMPT, sanitize_brief_payload, fallback_clarification_questions
 from planner import compile_brief, summarize_scene, PlanningError
 
 LANGUAGE_HINT = "Write the reply message in the same language as the user's requirements."
@@ -76,6 +76,8 @@ Schema: """ + json.dumps(BriefResponse.model_json_schema(), separators=(',', ':'
         reply.message = 'AI ne requirements samajh li hain lekin is baar mukammal design brief nahi diya. Dobara bhejein ya requirements thodi chhoti/saaf likhein.'
     if reply.ready and reply.brief is not None and previous and redesign and (reply.brief.action != 'palette') and (reply.brief.layout_variant == previous.get('layout_variant', 0)):
         reply.brief.layout_variant = (reply.brief.layout_variant + 1) % 10000
+    if not reply.ready and not reply.questions:
+        reply.questions = fallback_clarification_questions(reply.message)
     return reply
 
 def brief_from_reply(reply, previous=None):
@@ -88,7 +90,7 @@ def design(requirements, previous=None, redesign=False, api_key=None, model_name
     reply = interpret(requirements, previous, redesign, api_key, model_name, client, language_hint)
     if reply.ready and reply.brief and layout_variant is not None and not previous and reply.brief.action != 'palette':
         reply.brief.layout_variant = layout_variant
-    packet = DesignResult(message=reply.message, ready=reply.ready, assumptions=reply.assumptions, unsupported=reply.unsupported, brief=reply.brief, scene=None)
+    packet = DesignResult(message=reply.message, ready=reply.ready, assumptions=reply.assumptions, unsupported=reply.unsupported, brief=reply.brief, scene=None, questions=reply.questions)
     if not reply.ready:
         return packet
     if reply.brief is None:

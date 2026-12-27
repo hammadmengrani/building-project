@@ -217,7 +217,7 @@ export default function FloorplanPanel({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[#0c1322]">
+    <div className="flex min-h-0 flex-1 flex-col bg-panel">
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line px-4 py-2.5 max-[900px]:items-start max-[900px]:flex-col">
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -311,8 +311,8 @@ export default function FloorplanPanel({
           <span
             className={`max-w-[240px] truncate rounded-md px-2 py-1 text-[10px] ${
               statusValid
-                ? "bg-emerald-500/10 text-emerald-200/80"
-                : "bg-red-500/10 text-red-200/80"
+                ? "bg-[#e8eee5] text-accent"
+                : "bg-red-100 text-red-800"
             }`}
           >
             {statusText || "Ready"}
@@ -322,7 +322,7 @@ export default function FloorplanPanel({
               type="button"
               disabled={busy}
               onClick={onAutoFurnish}
-              className="rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-500/22 disabled:opacity-40"
+              className="rounded-lg border border-accent/25 bg-[#e8eee5] px-2.5 py-1.5 text-[10px] font-semibold text-accent transition hover:bg-[#dce8d9] disabled:opacity-40"
               title="Rooms mein sofa, TV, bed, kitchen aur bathroom fixtures add karein"
             >
               🪑 Auto-Furnish
@@ -354,7 +354,7 @@ export default function FloorplanPanel({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[radial-gradient(circle_at_center,#17243b_0%,#080d18_100%)] p-3">
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[radial-gradient(circle_at_center,#f8f5ee_0%,#e9e2d7_100%)] p-3">
         <svg
           ref={svgRef}
           aria-label="Interactive 2D floor map"
