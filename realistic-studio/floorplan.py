@@ -130,6 +130,7 @@ class FloorPlanDoor(FloorPlanData):
     wall: Literal['north', 'south', 'east', 'west']
     pos: float = Field(ge=0, le=1)
     connects_to: str | None = Field(default=None, min_length=1, max_length=32)
+    entrance: bool | None = None
 
 
 class FloorPlanWindow(FloorPlanData):

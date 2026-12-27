@@ -2,6 +2,7 @@
 .venv/
 __pycache__/
 output/
+/cache/
 *.blend1
 
 assets/textures/generated/

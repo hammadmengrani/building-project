@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StudioEngine, type EngineSettings } from "@/lib/studio/engine";
-import { api, runJob } from "@/lib/studio/api";
+import { api, fetchBoq, fetchBoqCsv, runJob } from "@/lib/studio/api";
 import { prepareUpload } from "@/lib/studio/upload";
 import type {
   Brief,
@@ -29,6 +29,7 @@ import ChatPanel from "./ChatPanel";
 import Workspace from "./Workspace";
 import RightPanel from "./RightPanel";
 import RenderDialog from "./RenderDialog";
+import BoqDialog, { type BoqReport } from "./BoqDialog";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
@@ -129,6 +130,11 @@ export default function StudioApp() {
   const [dirty, setDirty, dirtyRef] = useRefState(false);
   const [renderOpen, setRenderOpen] = useState(false);
   const [renderImage, setRenderImage] = useState("");
+  const [boqOpen, setBoqOpen] = useState(false);
+  const [boqReport, setBoqReport] = useState<BoqReport | null>(null);
+  const [boqLoading, setBoqLoading] = useState(false);
+  const [boqError, setBoqError] = useState<string | null>(null);
+  const [boqDownloading, setBoqDownloading] = useState(false);
 
   const engineSettingsRef = useRef<{
     grid: boolean;
@@ -954,12 +960,18 @@ export default function StudioApp() {
         `Raster2Seq complete: ${r2sResult.message || "image.json normalized"}. Details aur full Docker logs backend terminal mein print ho chuke hain.`,
       );
     }
+    const rasterPacket = r2sResult?.packet;
     const extracting = addTyping(
-      "Uploaded floor plan ko analyze kiya ja raha hai…",
+      rasterPacket
+        ? "Raster2Seq geometry aur OCR labels ko Groq ke saath match kiya ja raha hai…"
+        : "Uploaded floor plan ko analyze kiya ja raha hai…",
     );
-    const extraction = await jobWithBusy("floorplan", {
-      image: image.dataUrl,
-    });
+    const extraction = await jobWithBusy(
+      "floorplan",
+      rasterPacket
+        ? { raster: rasterPacket, note: typed || undefined }
+        : { image: image.dataUrl },
+    );
     removeMessage(extracting);
     if (!extraction) return;
     const converting = addTyping(
@@ -1035,6 +1047,47 @@ export default function StudioApp() {
     addAiText(
       "3D Visualization ready hai! 2D Floor Map par wapas ja kar furniture adjust kar sakte hain.",
     );
+  };
+
+  const repairFloorPlanWithAI = async () => {
+    const currentScene = sceneRef.current;
+    if (!currentScene || busyRef.current) return;
+    setBusy(true);
+    try {
+      const response = await api<{
+        valid: boolean;
+        errors: string[];
+        actions: string[];
+        scene: Scene;
+      }>(
+        "/api/repair-floorplan",
+        { scene: currentScene },
+        configRef.current?.token || "",
+      );
+      const nextScene = response.scene;
+      setScene(nextScene);
+      setFpBaselineScene(clone(nextScene));
+      setFpSceneKey((value) => value + 1);
+      setDirty(true);
+      await validateFloorPlan(nextScene);
+      const summary =
+        response.actions.length > 0
+          ? response.actions.join(" · ")
+          : "Koi missing door ya invalid opening nahi mila.";
+      addAiText(
+        response.valid
+          ? `Doors & connectivity fix ho gayi (rooms apni jagah same hain)! ${summary}`
+          : `Doors update kiye gaye (${summary}), lekin kuch issues abhi baqi hain: ${response.errors[0] || ""}`,
+      );
+    } catch (error) {
+      showNotice(
+        error instanceof Error ? error.message : "Door repair failed.",
+        true,
+        true,
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const resetFloorPlan = () => {
@@ -1316,6 +1369,46 @@ export default function StudioApp() {
     downloadUrl(dataUrl, "form-viewport.png");
   };
 
+  const openBoq = async () => {
+    const currentScene = sceneRef.current;
+    if (!currentScene) {
+      showNotice("Load or generate a design first.", true);
+      return;
+    }
+    setBoqOpen(true);
+    setBoqLoading(true);
+    setBoqError(null);
+    setBoqReport(null);
+    try {
+      const report = await fetchBoq(
+        currentScene,
+        configRef.current?.token || "",
+      );
+      setBoqReport(report as unknown as BoqReport);
+    } catch (error) {
+      setBoqError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBoqLoading(false);
+    }
+  };
+
+  const downloadBoqCsv = async () => {
+    const currentScene = sceneRef.current;
+    if (!currentScene) return;
+    setBoqDownloading(true);
+    try {
+      const blob = await fetchBoqCsv(
+        currentScene,
+        configRef.current?.token || "",
+      );
+      downloadBlob(blob, "boq-bom.csv", "text/csv;charset=utf-8");
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error), true);
+    } finally {
+      setBoqDownloading(false);
+    }
+  };
+
   const renderImageAction = async () => {
     if (
       construction !== "finished" ||
@@ -1537,6 +1630,9 @@ export default function StudioApp() {
             onBuild: () => {
               void buildFromCurrentScene();
             },
+            onRepair: () => {
+              void repairFloorPlanWithAI();
+            },
             onReset: resetFloorPlan,
           }}
         />
@@ -1598,6 +1694,9 @@ export default function StudioApp() {
             void exportProject("blend");
           }}
           onScreenshot={screenshot}
+          onOpenBoq={() => {
+            void openBoq();
+          }}
           busy={busy}
           open={rightOpen}
           onToggle={() => setRightOpen((value) => !value)}
@@ -1608,6 +1707,19 @@ export default function StudioApp() {
         <RenderDialog
           imageUrl={renderImage}
           onClose={() => setRenderOpen(false)}
+        />
+      )}
+
+      {boqOpen && (
+        <BoqDialog
+          report={boqReport}
+          loading={boqLoading}
+          error={boqError}
+          downloading={boqDownloading}
+          onClose={() => setBoqOpen(false)}
+          onDownloadCsv={() => {
+            void downloadBoqCsv();
+          }}
         />
       )}
     </div>

@@ -18,11 +18,14 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+from PIL import Image
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
 DOCKER_DIR = WORKSPACE_ROOT / 'raster2seq-docker'
 INPUT_IMAGE = DOCKER_DIR / 'input' / 'image.png'
 OUTPUT_JSON = DOCKER_DIR / 'output' / 'cubicasa5k' / 'jsons' / 'image.json'
+OCR_JSON = DOCKER_DIR / 'output' / 'cubicasa5k' / 'jsons' / 'ocr.json'
+DEFAULT_CANVAS = 256
 
 FT_TO_M = 0.3048
 
@@ -79,6 +82,69 @@ def run_raster2seq_docker(timeout_s: int = 300) -> Path:
     return OUTPUT_JSON
 
 
+def run_ocr_docker(image_path: Path = INPUT_IMAGE, timeout_s: int = 90) -> Path:
+    """Run Tesseract OCR inside the Raster2Seq container and return the host OCR JSON path."""
+    if not shutil.which('docker'):
+        raise RuntimeError('Docker CLI not found for OCR extraction.')
+    if not (DOCKER_DIR / 'docker-compose.yml').exists():
+        raise RuntimeError(f'Missing docker-compose.yml in {DOCKER_DIR}')
+    if not image_path.exists():
+        raise FileNotFoundError(f'OCR input image not found: {image_path}')
+    try:
+        OCR_JSON.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        _log(f'OCR output cleanup warning: {exc}')
+    cmd = [
+        'docker', 'compose', 'run', '--rm', '-T', '--no-deps',
+        '--entrypoint', 'python', 'raster2seq', '/app/ocr_extract.py',
+        '--image', f'/app/Raster2Seq/data/custom_test/{image_path.name}',
+        '--out', '/app/Raster2Seq/pred_outputs/custom_cpu/cubicasa5k/jsons/ocr.json',
+    ]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(DOCKER_DIR),
+        capture_output=True,
+        text=True,
+        timeout=timeout_s,
+    )
+    for line in (proc.stdout or '').splitlines():
+        print(f'[Raster2Seq][ocr] {line}', flush=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or '').strip()[-1000:]
+        raise RuntimeError(f'Tesseract OCR failed with code {proc.returncode}: {detail}')
+    if not OCR_JSON.exists():
+        raise RuntimeError(f'OCR finished, but expected output not found: {OCR_JSON}')
+    _log(f'OCR complete -> {OCR_JSON}')
+    return OCR_JSON
+
+
+def load_ocr_json(path: Path = OCR_JSON) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text())
+        return payload if isinstance(payload, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _image_size(path: Path) -> tuple[int, int] | None:
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+        return int(width), int(height)
+    except (OSError, ValueError):
+        return None
+
+
+def _canvas_size(json_path: Path) -> tuple[int, int]:
+    preview = json_path.parent.parent / 'image.png'
+    size = _image_size(preview)
+    return size or (DEFAULT_CANVAS, DEFAULT_CANVAS)
+
+
 def _dedupe_polygon(points: list[list[float]], tol: float = 0.5) -> list[list[float]]:
     out: list[list[float]] = []
     for p in points:
@@ -129,12 +195,18 @@ def process_image_json(
     json_path: Path = OUTPUT_JSON,
     plot_width_ft: float = 33.0,
     plot_length_ft: float = 40.0,
+    image_size: tuple[int, int] | None = None,
+    ocr: dict[str, Any] | None = None,
+    canvas_size: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Normalize, scale, classify, and build door connectivity graph from image.json."""
     if not json_path.exists():
         raise FileNotFoundError(f'Raster2Seq output JSON not found: {json_path}')
 
     raw = json.loads(json_path.read_text())
+    canvas_w, canvas_h = canvas_size or _canvas_size(json_path)
+    if image_size is None and INPUT_IMAGE.exists():
+        image_size = _image_size(INPUT_IMAGE)
     _log(f'Loaded {len(raw)} vector elements from {json_path.name}')
 
     raw_rooms = [d for d in raw if d.get('category_id') in (4, 8)]
@@ -187,6 +259,7 @@ def process_image_json(
             area_sqft=area_sqft,
             area_m2=round(area_sqft * (FT_TO_M ** 2), 2),
             bbox_px=[round(bx1, 1), round(by1, 1), round(bx2, 1), round(by2, 1)],
+            polygon_px=[[round(float(x), 2), round(float(y), 2)] for x, y in poly_px],
             polygon_ft=[to_ft(p) for p in poly_px],
             polygon_m=[to_m(p) for p in poly_px],
             doors=[],
@@ -208,7 +281,14 @@ def process_image_json(
         )
         near = [r for dist, r in dists[:2] if dist <= 8.0]
         did = f'D{idx:02d}'
-        doors.append(dict(id=did, center_ft=to_ft([mx, my]), center_m=to_m([mx, my]), rooms=[r['id'] for r in near]))
+        doors.append(dict(
+            id=did,
+            center_px=[round(mx, 1), round(my, 1)],
+            segment_px=[[round(float(x), 2), round(float(y), 2)] for x, y in seg],
+            center_ft=to_ft([mx, my]),
+            center_m=to_m([mx, my]),
+            rooms=[r['id'] for r in near],
+        ))
         for r in near:
             r['doors'].append(did)
         if len(near) == 2:
@@ -228,7 +308,14 @@ def process_image_json(
         )
         wid = f'W{idx:02d}'
         owner = best_room['id'] if best_dist <= 10.0 else None
-        windows.append(dict(id=wid, center_ft=to_ft([mx, my]), center_m=to_m([mx, my]), room_id=owner))
+        windows.append(dict(
+            id=wid,
+            center_px=[round(mx, 1), round(my, 1)],
+            segment_px=[[round(float(x), 2), round(float(y), 2)] for x, y in seg],
+            center_ft=to_ft([mx, my]),
+            center_m=to_m([mx, my]),
+            room_id=owner,
+        ))
         if owner:
             best_room['windows'].append(wid)
 
@@ -249,11 +336,15 @@ def process_image_json(
             pixel_bounds=dict(width_px=round(width_px, 1), height_px=round(height_px, 1)),
             scale_ft_per_px=dict(sx=round(sx, 5), sy=round(sy, 5), uniform=round(s_uni, 5)),
             floors=1,
+            raster_canvas=dict(width_px=canvas_w, height_px=canvas_h),
+            pixel_origin_px=[round(minx, 3), round(miny, 3)],
+            source_image=dict(width_px=image_size[0], height_px=image_size[1]) if image_size else None,
         ),
         rooms=rooms,
         doors=doors,
         windows=windows,
         connections=connections,
+        ocr=ocr or dict(engine='unavailable', words=[], lines=[], text=''),
         warnings=[
             'Room names are unassigned (null) — confirm room labels before building 3D/BOQ.',
             'Scaling assumes detected outer bounds match the requested plot size.',
@@ -276,6 +367,22 @@ def run_pipeline(
     else:
         json_path = OUTPUT_JSON
         _log(f'Using existing output JSON (use_docker=false): {json_path}')
-    result = process_image_json(json_path, plot_width_ft=plot_width_ft, plot_length_ft=plot_length_ft)
+    ocr = None
+    if INPUT_IMAGE.exists():
+        try:
+            run_ocr_docker(INPUT_IMAGE)
+            ocr = load_ocr_json()
+        except Exception as exc:
+            _log(f'OCR skipped: {exc}')
+            ocr = None
+    image_size = _image_size(INPUT_IMAGE) if INPUT_IMAGE.exists() else None
+    result = process_image_json(
+        json_path,
+        plot_width_ft=plot_width_ft,
+        plot_length_ft=plot_length_ft,
+        image_size=image_size,
+        ocr=ocr,
+        canvas_size=_canvas_size(json_path),
+    )
     _log('Pipeline complete.')
     return result

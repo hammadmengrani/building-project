@@ -58,6 +58,7 @@ type Props = {
     onValidate: (scene: Scene) => void | Promise<unknown>;
     onBuild: () => void;
     onReset: () => void;
+    onRepair?: () => void;
   };
 };
 
@@ -203,6 +204,7 @@ export default function Workspace({
           onValidate={floorplan.onValidate}
           onBuild={floorplan.onBuild}
           onReset={floorplan.onReset}
+          onRepair={floorplan.onRepair}
         />
       )}
       <div

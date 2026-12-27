@@ -1,4 +1,5 @@
 export type Scene = {
+  title?: string;
   width: number;
   depth: number;
   storeys?: number;

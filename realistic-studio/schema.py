@@ -131,6 +131,7 @@ class SitePlan(SiteRect):
     pool: SiteRect | None = None
 
 class Scene(Data):
+    title: str | None = Field(default=None, max_length=120)
     architecture: Architecture | None = None
     materials: MaterialPalette | None = None
     interior_style: InteriorStyle = 'modern'

@@ -21,6 +21,7 @@ type Props = {
   onValidate: (scene: Scene) => void | Promise<unknown>;
   onBuild: () => void;
   onReset: () => void;
+  onRepair?: () => void;
 };
 
 function floorPlanColor(color: any) {
@@ -49,10 +50,12 @@ export default function FloorplanPanel({
   onValidate,
   onBuild,
   onReset,
+  onRepair,
 }: Props) {
   const floors = useMemo(() => scene.upper_floors || [], [scene.upper_floors]);
   const [level, setLevel] = useState("0");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const sceneRef = useRef(scene);
   useEffect(() => {
@@ -77,6 +80,7 @@ export default function FloorplanPanel({
   const openings = (layout.openings || []) as Record<string, any>[];
   const furniture = (layout.furniture || []) as Record<string, any>[];
   const selected = furniture.find((item) => item.id === selectedId);
+  const selectedRoom = rooms.find((room) => String(room.id) === selectedRoomId);
 
   const width = (scene.width + PADDING * 2) * SCALE;
   const height = (scene.depth + PADDING * 2) * SCALE;
@@ -117,30 +121,70 @@ export default function FloorplanPanel({
     void onValidate(next);
   };
 
+  const updateTitle = (value: string, validate = false) => {
+    const next = clone(sceneRef.current);
+    const trimmed = value.slice(0, 120);
+    next.title = trimmed || undefined;
+    updateScene(next);
+    onDirty();
+    if (validate) void onValidate(next);
+  };
+
+  const updateRoomName = (roomId: string, value: string, validate = false) => {
+    const next = clone(sceneRef.current);
+    const targetLayout =
+      level === "0"
+        ? next
+        : (next.upper_floors || []).find(
+            (floor) => floor.level === Number(level),
+          ) || next;
+    const list = (targetLayout.rooms || []) as Record<string, any>[];
+    const room = list.find((candidate) => String(candidate.id) === roomId);
+    if (!room) return;
+    room.name = value.slice(0, 60);
+    updateScene(next);
+    onDirty();
+    if (validate) void onValidate(next);
+  };
+
   const handlePointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
-    const target = (event.target as Element).closest("[data-furniture-id]");
-    if (!target || !svgRef.current) return;
-    const itemId = target.getAttribute("data-furniture-id");
-    if (!itemId) return;
-    const item = furniture.find((candidate) => candidate.id === itemId);
-    if (!item) return;
-    event.preventDefault();
-    setSelectedId(itemId);
-    const point = svgRef.current.createSVGPoint();
-    point.x = event.clientX;
-    point.y = event.clientY;
-    const ctm = svgRef.current.getScreenCTM();
-    if (!ctm) return;
-    const start = point.matrixTransform(ctm.inverse());
-    dragRef.current = {
-      pointerId: event.pointerId,
-      itemId,
-      x: item.x,
-      y: item.y,
-      startX: start.x,
-      startY: start.y,
-    };
-    svgRef.current.setPointerCapture(event.pointerId);
+    const furnitureTarget = (event.target as Element).closest("[data-furniture-id]");
+    if (furnitureTarget && svgRef.current) {
+      const itemId = furnitureTarget.getAttribute("data-furniture-id");
+      if (!itemId) return;
+      const item = furniture.find((candidate) => candidate.id === itemId);
+      if (!item) return;
+      event.preventDefault();
+      setSelectedId(itemId);
+      setSelectedRoomId(null);
+      const point = svgRef.current.createSVGPoint();
+      point.x = event.clientX;
+      point.y = event.clientY;
+      const ctm = svgRef.current.getScreenCTM();
+      if (!ctm) return;
+      const start = point.matrixTransform(ctm.inverse());
+      dragRef.current = {
+        pointerId: event.pointerId,
+        itemId,
+        x: item.x,
+        y: item.y,
+        startX: start.x,
+        startY: start.y,
+      };
+      svgRef.current.setPointerCapture(event.pointerId);
+      return;
+    }
+    const roomTarget = (event.target as Element).closest("[data-room-id]");
+    if (roomTarget) {
+      const roomId = roomTarget.getAttribute("data-room-id");
+      if (roomId) {
+        setSelectedRoomId(roomId);
+        setSelectedId(null);
+      }
+      return;
+    }
+    setSelectedId(null);
+    setSelectedRoomId(null);
   };
 
   const handlePointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
@@ -180,6 +224,7 @@ export default function FloorplanPanel({
             onChange={(event) => {
               setLevel(event.target.value);
               setSelectedId(null);
+              setSelectedRoomId(null);
               void onValidate(sceneRef.current);
             }}
             className="rounded-lg border border-line bg-raised px-2 py-1.5 text-[10px] text-ink outline-none"
@@ -191,15 +236,42 @@ export default function FloorplanPanel({
               </option>
             ))}
           </select>
-          <span className="text-[10px] text-ink/70">
-            {selected
-              ? `${String(selected.kind).toUpperCase()} · ${Number(
-                  selected.x,
-                ).toFixed(1)}, ${Number(selected.y).toFixed(1)} m · ${Math.round(
-                  Number(selected.rotation_deg),
-                )}°`
-              : "Furniture ko drag karke move karein"}
-          </span>
+          <input
+            type="text"
+            aria-label="Floor map title"
+            placeholder="Floor map title"
+            value={scene.title ?? ""}
+            maxLength={120}
+            onChange={(event) => updateTitle(event.target.value)}
+            onBlur={(event) => updateTitle(event.target.value, true)}
+            className="w-[140px] rounded-lg border border-line bg-raised px-2 py-1.5 text-[10px] text-ink placeholder:text-ink/40 outline-none focus:border-accent/50"
+          />
+          {selectedRoom ? (
+            <input
+              type="text"
+              aria-label={`Edit name for ${String(selectedRoom.id)}`}
+              placeholder="Room label"
+              value={String(selectedRoom.name ?? "")}
+              maxLength={60}
+              onChange={(event) =>
+                updateRoomName(String(selectedRoom.id), event.target.value)
+              }
+              onBlur={(event) =>
+                updateRoomName(String(selectedRoom.id), event.target.value, true)
+              }
+              className="w-[130px] rounded-lg border border-accent/40 bg-raised px-2 py-1.5 text-[10px] text-ink placeholder:text-ink/40 outline-none focus:border-accent"
+            />
+          ) : (
+            <span className="text-[10px] text-ink/70">
+              {selected
+                ? `${String(selected.kind).toUpperCase()} · ${Number(
+                    selected.x,
+                  ).toFixed(1)}, ${Number(selected.y).toFixed(1)} m · ${Math.round(
+                    Number(selected.rotation_deg),
+                  )}°`
+                : "Room par click karke naam edit karein"}
+            </span>
+          )}
           <button
             type="button"
             id="fp-rot-left"
@@ -243,6 +315,19 @@ export default function FloorplanPanel({
           >
             {statusText || "Ready"}
           </span>
+          {!statusValid && onRepair && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRepair}
+              className={`rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1.5 text-[10px] font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-40 ${
+                busy ? "busy-pulse" : ""
+              }`}
+              title="Rooms ki jagah badle baghair doors aur reachability fix karein"
+            >
+              🔧 Fix Doors
+            </button>
+          )}
           <button
             type="button"
             disabled={busy}
@@ -278,12 +363,21 @@ export default function FloorplanPanel({
             className="floorplan-outline"
           />
           {rooms.map((room, index) => {
+            const roomId = String(room.id ?? index);
             const x = left(Number(room.x));
             const y = top(Number(room.y) + Number(room.depth));
             const w = Number(room.width) * SCALE;
             const h = Number(room.depth) * SCALE;
+            const isSelected = selectedRoomId === roomId;
             return (
-              <g key={String(room.id ?? index)}>
+              <g
+                key={roomId}
+                data-room-id={roomId}
+                className="cursor-pointer"
+                role="button"
+                tabIndex={0}
+                aria-label={`Select room ${String(room.name || room.kind || roomId)}`}
+              >
                 <rect
                   x={x}
                   y={y}
@@ -291,32 +385,49 @@ export default function FloorplanPanel({
                   height={h}
                   fill={room.floor_color ? floorPlanColor(room.floor_color) : "#9fb6d4"}
                   className="floorplan-room"
+                  stroke={isSelected ? "#38bdf8" : undefined}
+                  strokeWidth={isSelected ? 3 : undefined}
                 />
-                <text x={x + w / 2} y={y + h / 2} className="floorplan-room-label">
-                  {room.name || room.kind || "Room"}
-                </text>
-                <text x={x + w / 2} y={y + h / 2 + 14} className="floorplan-room-area">
-                  {(Number(room.width) * Number(room.depth)).toFixed(1)} m²
-                </text>
+                {(() => {
+                  const rawLabel = String(room.name || "").trim();
+                  const showLabel =
+                    rawLabel.length > 0 &&
+                    rawLabel.toLowerCase() !== "unlabeled room";
+                  return showLabel ? (
+                    <>
+                      <text x={x + w / 2} y={y + h / 2} className="floorplan-room-label">
+                        {rawLabel}
+                      </text>
+                      <text x={x + w / 2} y={y + h / 2 + 14} className="floorplan-room-area">
+                        {(Number(room.width) * Number(room.depth)).toFixed(1)} m²
+                      </text>
+                    </>
+                  ) : (
+                    <text x={x + w / 2} y={y + h / 2 + 4} className="floorplan-room-area">
+                      {(Number(room.width) * Number(room.depth)).toFixed(1)} m²
+                    </text>
+                  );
+                })()}
               </g>
             );
           })}
           {openings.map((opening, index) => {
             const x = left(Number(opening.x));
             const y = top(Number(opening.y));
+            const half = (Number(opening.width) * SCALE) / 2;
             const attrs =
               opening.axis === "x"
                 ? {
-                    x1: x,
+                    x1: x - half,
                     y1: y,
-                    x2: x + Number(opening.width) * SCALE,
+                    x2: x + half,
                     y2: y,
                   }
                 : {
                     x1: x,
-                    y1: y,
+                    y1: y - half,
                     x2: x,
-                    y2: y - Number(opening.width) * SCALE,
+                    y2: y + half,
                   };
             return (
               <line

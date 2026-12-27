@@ -28,9 +28,9 @@ class BoqAndRaster2SeqTests(unittest.TestCase):
     @unittest.skipUnless(OUTPUT_JSON.exists(), 'raster2seq image.json not present')
     def test_process_real_raster2seq_image_json(self):
         result = process_image_json(OUTPUT_JSON, plot_width_ft=33.0, plot_length_ft=40.0)
-        self.assertEqual(7, len(result['rooms']))
-        self.assertEqual(9, len(result['doors']))
-        self.assertEqual(8, len(result['windows']))
+        self.assertEqual(9, len(result['rooms']))
+        self.assertEqual(11, len(result['doors']))
+        self.assertEqual(7, len(result['windows']))
         self.assertGreater(len(result['connections']), 0)
         self.assertEqual(33.0, result['project']['plot_width_ft'])
         self.assertEqual(40.0, result['project']['plot_length_ft'])

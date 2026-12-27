@@ -24,6 +24,7 @@ from building_plan import suggest_feasible_envelope
 from planner import compile_brief
 from floorplan import analyze_floorplan
 from floorplan_scene import scene_from_floorplan
+from floorplan_raster import analyze_raster_floorplan
 from provider_errors import rate_limit_message
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT.parent / '.env')
@@ -121,11 +122,21 @@ def run_job(job_id, kind, payload):
                     return
                 scene = checked_scene(packet['scene'])
             elif kind == 'floorplan':
-                job_update(job_id, status='running', message='Floor plan image se rooms aur openings extract ho rahe hain…')
-                analysis = analyze_floorplan(payload.get('image'), os.getenv('GROQ_API_KEY'))
+                raster = payload.get('raster')
+                if isinstance(raster, dict):
+                    job_update(job_id, status='running', message='Raster2Seq geometry aur OCR labels match kiye ja rahe hain…')
+                    analysis = analyze_raster_floorplan(
+                        raster,
+                        note=payload.get('note'),
+                        api_key=os.getenv('GROQ_API_KEY'),
+                        debug_dir=folder,
+                    )
+                else:
+                    job_update(job_id, status='running', message='Floor plan image se rooms aur openings extract ho rahe hain…')
+                    analysis = analyze_floorplan(payload.get('image'), os.getenv('GROQ_API_KEY'))
                 packet = analysis.model_dump(mode='json')
                 (folder / 'floorplan.json').write_text(json.dumps(packet, indent=2))
-                job_update(job_id, status='complete', message='Floor plan analyzed', packet=packet)
+                job_update(job_id, status='complete', message='Floor plan analyzed', packet=packet, warnings=packet.get('warnings', []))
                 return
             elif kind == 'raster2seq':
                 from raster2seq_processor import run_pipeline as run_r2s
@@ -143,7 +154,11 @@ def run_job(job_id, kind, payload):
                 job_update(
                     job_id,
                     status='complete',
-                    message=f"Raster2Seq complete: {len(result['rooms'])} spaces, {len(result['doors'])} doors, {len(result['windows'])} windows",
+                    message=(
+                        f"Raster2Seq complete: {len(result['rooms'])} spaces, "
+                        f"{len(result['doors'])} doors, {len(result['windows'])} windows, "
+                        f"{len((result.get('ocr') or {}).get('words', []))} OCR words"
+                    ),
                     packet=result,
                     warnings=result.get('warnings', []),
                 )
@@ -291,7 +306,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == '/api/config':
-            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'docker': bool(shutil.which('docker')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 6, 'features': ['interpret', 'build-brief', 'plan-brief', 'validate-scene', 'suggest-layout', 'floorplan', 'boq', 'raster2seq']})
+            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'docker': bool(shutil.which('docker')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 7, 'features': ['interpret', 'build-brief', 'plan-brief', 'validate-scene', 'suggest-layout', 'floorplan', 'floorplan-raster', 'boq', 'raster2seq']})
         if path.startswith('/api/jobs/'):
             with LOCK:
                 job = copy.deepcopy(JOBS.get(path.rsplit('/', 1)[-1]))
@@ -336,6 +351,10 @@ class Handler(BaseHTTPRequestHandler):
                 scene = Scene.model_validate(payload.get('scene')).model_dump()
                 errors = validate(scene)
                 return self.send_json({'valid': not errors, 'errors': errors, 'scene': scene})
+            if req_path == '/api/repair-floorplan':
+                from floorplan_scene import repair_floorplan_scene
+                repaired, errors, actions = repair_floorplan_scene(payload.get('scene'))
+                return self.send_json({'valid': not errors, 'errors': errors, 'actions': actions, 'scene': repaired})
             if req_path == '/api/boq':
                 from boq import generate_boq_bom, boq_to_csv
                 scene = Scene.model_validate(payload.get('scene')).model_dump()
@@ -355,8 +374,11 @@ class Handler(BaseHTTPRequestHandler):
             if kind in ('build', 'render'):
                 checked_scene(payload.get('scene'))
             if kind == 'floorplan':
-                if not isinstance(payload.get('image'), str):
+                raster = payload.get('raster')
+                if not isinstance(payload.get('image'), str) and not isinstance(raster, dict):
                     raise ValueError('Floor plan image upload/attach karein.')
+                if isinstance(raster, dict) and not isinstance(raster.get('rooms'), list):
+                    raise ValueError('Raster2Seq result mein room list missing hai.')
             if kind == 'floorplan-scene':
                 if not isinstance(payload.get('packet'), dict):
                     raise ValueError('Analyzed floor plan data missing hai.')

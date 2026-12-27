@@ -63,6 +63,29 @@ export async function fetchBoq(scene: unknown, token: string) {
   return api<Record<string, unknown>>("/api/boq", { scene }, token);
 }
 
+export async function fetchBoqCsv(scene: unknown, token: string) {
+  const res = await fetch("/api/boq", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Studio-Token": token,
+    },
+    body: JSON.stringify({ scene, format: "csv" }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let message = "BOQ CSV download failed";
+    try {
+      const data = JSON.parse(text);
+      if (typeof data.message === "string") message = data.message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new Error(message);
+  }
+  return res.blob();
+}
+
 export async function runRaster2Seq(
   payload: {
     image?: string;

@@ -250,10 +250,11 @@ class FloorPlanSceneTests(unittest.TestCase):
         self.assertAlmostEqual(9.144, scene['width'])
         self.assertAlmostEqual(12.192, scene['depth'])
         rooms = {room['id']: room for room in scene['rooms']}
-        self.assertAlmostEqual(3.6576, rooms['r1']['width'])
-        self.assertAlmostEqual(3.6576, rooms['r1']['depth'])
-        self.assertAlmostEqual(1.8288, rooms['r2']['width'])
-        self.assertAlmostEqual(2.4384, rooms['r2']['depth'])
+        # Box-authoritative room geometry (written_size is metadata only)
+        self.assertAlmostEqual(0.21 * scene['width'], rooms['r1']['width'], places=4)
+        self.assertAlmostEqual(0.22 * scene['depth'], rooms['r1']['depth'], places=4)
+        self.assertAlmostEqual(0.14 * scene['width'], rooms['r2']['width'], places=4)
+        self.assertAlmostEqual(0.15 * scene['depth'], rooms['r2']['depth'], places=4)
         self.assertAlmostEqual(0.11 * scene['width'], rooms['r1']['x'], places=4)
         self.assertAlmostEqual(0.18 * scene['depth'], scene['depth'] - rooms['r1']['y'] - rooms['r1']['depth'], places=4)
         self.assertTrue(any('Imported geometry needs attention:' in warning for warning in warnings))
@@ -266,13 +267,14 @@ class FloorPlanSceneTests(unittest.TestCase):
         ]
         packet['windows'] = [{'room_id': 'r1', 'wall': 'north', 'pos': 0.4}]
         scene, warnings = scene_from_floorplan(packet)
-        self.assertAlmostEqual(5.0, scene['rooms'][0]['width'])
-        self.assertAlmostEqual(6.0, scene['rooms'][0]['depth'])
+        # Box-authoritative geometry: [0.1, 0.2, 0.35, 0.4] on 10x12 m
+        self.assertAlmostEqual(3.5, scene['rooms'][0]['width'])
+        self.assertAlmostEqual(4.8, scene['rooms'][0]['depth'])
         self.assertAlmostEqual(1.0, scene['rooms'][0]['x'])
-        self.assertAlmostEqual(3.6, scene['rooms'][0]['y'])
+        self.assertAlmostEqual(4.8, scene['rooms'][0]['y'])
         self.assertEqual(2, len(scene['openings']))
-        self.assertEqual(2.25, scene['openings'][0]['x'])
-        self.assertEqual(3.0, scene['openings'][1]['x'])
+        self.assertAlmostEqual(1.875, scene['openings'][0]['x'])
+        self.assertAlmostEqual(2.4, scene['openings'][1]['x'])
         self.assertTrue(scene['openings'][0]['entrance'])
 
     def test_import_does_not_reposition_overlapping_rooms(self):

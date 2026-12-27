@@ -16,6 +16,7 @@ import {
   Layers,
   SlidersHorizontal,
   Share2,
+  FileSpreadsheet,
 } from "lucide-react";
 import type { OutlinerItem, SelectionInfo } from "@/lib/studio/types";
 
@@ -72,6 +73,7 @@ type Props = {
   onExportGlb: () => void;
   onExportBlend: () => void;
   onScreenshot: () => void;
+  onOpenBoq: () => void;
   busy: boolean;
   open: boolean;
   onToggle: () => void;
@@ -466,6 +468,18 @@ export default function RightPanel(props: Props) {
 
         {tab === "export" && (
           <div className="grid gap-3">
+            <Card
+              title="BOQ / BOM"
+              icon={<FileSpreadsheet size={12} className="text-accent" />}
+            >
+              <WideButton disabled={busy} onClick={props.onOpenBoq}>
+                <FileSpreadsheet size={12} /> BOQ / BOM Check
+              </WideButton>
+              <p className="mt-2.5 text-[9.5px] leading-relaxed text-muted">
+                Current scene se concept quantities, line items aur CSV
+                download karein. Certified engineering estimate nahi hai.
+              </p>
+            </Card>
             <Card
               title="Project Output"
               icon={<Download size={12} className="text-accent" />}
