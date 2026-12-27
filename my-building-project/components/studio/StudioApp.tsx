@@ -939,6 +939,21 @@ export default function StudioApp() {
         ? `${typed}\nFloor plan image: ${image.name}`
         : `Floor plan image: ${image.name}`,
     );
+    const r2sTyping = addTyping(
+      "Raster2Seq Docker chal raha hai… live logs backend terminal mein dekhein.",
+    );
+    const r2sResult = await jobWithBusy("raster2seq", {
+      image: image.dataUrl,
+      plot_width_ft: 33,
+      plot_length_ft: 40,
+      use_docker: true,
+    });
+    removeMessage(r2sTyping);
+    if (r2sResult?.status === "complete") {
+      addAiText(
+        `Raster2Seq complete: ${r2sResult.message || "image.json normalized"}. Details aur full Docker logs backend terminal mein print ho chuke hain.`,
+      );
+    }
     const extracting = addTyping(
       "Uploaded floor plan ko analyze kiya ja raha hai…",
     );

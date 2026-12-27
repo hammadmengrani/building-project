@@ -127,6 +127,27 @@ def run_job(job_id, kind, payload):
                 (folder / 'floorplan.json').write_text(json.dumps(packet, indent=2))
                 job_update(job_id, status='complete', message='Floor plan analyzed', packet=packet)
                 return
+            elif kind == 'raster2seq':
+                from raster2seq_processor import run_pipeline as run_r2s
+                use_docker = bool(payload.get('use_docker', False))
+                pw = float(payload.get('plot_width_ft', 33.0))
+                pl = float(payload.get('plot_length_ft', 40.0))
+                job_update(job_id, status='running', message='Raster2Seq pipeline chal raha hai… terminal logs dekhein.')
+                result = run_r2s(
+                    image_data_url=payload.get('image'),
+                    plot_width_ft=pw,
+                    plot_length_ft=pl,
+                    use_docker=use_docker,
+                )
+                (folder / 'raster2seq-architectural.json').write_text(json.dumps(result, indent=2))
+                job_update(
+                    job_id,
+                    status='complete',
+                    message=f"Raster2Seq complete: {len(result['rooms'])} spaces, {len(result['doors'])} doors, {len(result['windows'])} windows",
+                    packet=result,
+                    warnings=result.get('warnings', []),
+                )
+                return
             elif kind == 'floorplan-scene':
                 job_update(job_id, status='running', message='Extracted coordinates ko 2D map mein dikhaya ja raha hai…')
                 scene, warnings = scene_from_floorplan(payload.get('packet'))
@@ -270,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == '/api/config':
-            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 5, 'features': ['interpret', 'build-brief', 'plan-brief', 'validate-scene', 'suggest-layout', 'floorplan']})
+            return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'docker': bool(shutil.which('docker')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 6, 'features': ['interpret', 'build-brief', 'plan-brief', 'validate-scene', 'suggest-layout', 'floorplan', 'boq', 'raster2seq']})
         if path.startswith('/api/jobs/'):
             with LOCK:
                 job = copy.deepcopy(JOBS.get(path.rsplit('/', 1)[-1]))
@@ -304,7 +325,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'message': 'Invalid local session'}, 403)
         try:
             req_path = urlparse(self.path).path
-            max_size = 9_500_000 if req_path == '/api/floorplan' else 2_000_000
+            max_size = 9_500_000 if req_path in ('/api/floorplan', '/api/raster2seq') else 2_000_000
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= max_size:
                 raise ValueError('Request too large or empty')
@@ -315,7 +336,20 @@ class Handler(BaseHTTPRequestHandler):
                 scene = Scene.model_validate(payload.get('scene')).model_dump()
                 errors = validate(scene)
                 return self.send_json({'valid': not errors, 'errors': errors, 'scene': scene})
-            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/suggest-layout': 'suggest-layout', '/api/build-brief': 'build-brief', '/api/plan-brief': 'plan-brief', '/api/build': 'build', '/api/render': 'render', '/api/floorplan': 'floorplan', '/api/floorplan-scene': 'floorplan-scene'}.get(req_path)
+            if req_path == '/api/boq':
+                from boq import generate_boq_bom, boq_to_csv
+                scene = Scene.model_validate(payload.get('scene')).model_dump()
+                report = generate_boq_bom(scene)
+                if payload.get('format') == 'csv':
+                    csv_bytes = boq_to_csv(report).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/csv; charset=utf-8')
+                    self.send_header('Content-Disposition', 'attachment; filename="boq-bom.csv"')
+                    self.send_header('Content-Length', str(len(csv_bytes)))
+                    self.end_headers()
+                    return self.wfile.write(csv_bytes)
+                return self.send_json(report)
+            kind = {'/api/design': 'design', '/api/interpret': 'interpret', '/api/suggest-layout': 'suggest-layout', '/api/build-brief': 'build-brief', '/api/plan-brief': 'plan-brief', '/api/build': 'build', '/api/render': 'render', '/api/floorplan': 'floorplan', '/api/floorplan-scene': 'floorplan-scene', '/api/raster2seq': 'raster2seq'}.get(req_path)
             if not kind:
                 return self.send_error(404)
             if kind in ('build', 'render'):

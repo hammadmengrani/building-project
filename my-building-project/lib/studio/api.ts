@@ -58,3 +58,20 @@ export async function runJob(
     }
   }
 }
+
+export async function fetchBoq(scene: unknown, token: string) {
+  return api<Record<string, unknown>>("/api/boq", { scene }, token);
+}
+
+export async function runRaster2Seq(
+  payload: {
+    image?: string;
+    plot_width_ft?: number;
+    plot_length_ft?: number;
+    use_docker?: boolean;
+  },
+  token: string,
+  onStatus?: (result: JobResult) => void,
+) {
+  return runJob("raster2seq", payload, token, onStatus, 1000);
+}

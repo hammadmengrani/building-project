@@ -9,6 +9,7 @@ services:
     volumes:
       - ./input:/app/Raster2Seq/data/custom_test
       - ./output:/app/Raster2Seq/pred_outputs/custom_cpu
+      - ./cache:/root/.cache
     environment:
       PYTHONUNBUFFERED: "1"
     # CPU-only inference; keep resource usage adjustable for your machine.
