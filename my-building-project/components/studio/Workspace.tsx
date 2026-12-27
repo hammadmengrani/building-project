@@ -59,6 +59,7 @@ type Props = {
     onBuild: () => void;
     onReset: () => void;
     onRepair?: () => void;
+    onAutoFurnish?: () => void;
   };
 };
 
@@ -205,6 +206,7 @@ export default function Workspace({
           onBuild={floorplan.onBuild}
           onReset={floorplan.onReset}
           onRepair={floorplan.onRepair}
+          onAutoFurnish={floorplan.onAutoFurnish}
         />
       )}
       <div

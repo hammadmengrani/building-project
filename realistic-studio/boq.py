@@ -44,6 +44,7 @@ def generate_boq_bom(scene: dict[str, Any], wall_thickness_m: float = 0.228) -> 
     opening_area = 0.0
     floor_area_by_kind: dict[str, float] = {}
     door_count = 0
+    portal_count = 0
     window_count = 0
 
     for layout in floors:
@@ -53,7 +54,9 @@ def generate_boq_bom(scene: dict[str, Any], wall_thickness_m: float = 0.228) -> 
             opening_area += float(op['width']) * float(op['height'])
             if op['kind'] == 'window':
                 window_count += 1
-            elif op['kind'] in ('door', 'portal'):
+            elif op['kind'] == 'portal':
+                portal_count += 1
+            elif op['kind'] == 'door':
                 door_count += 1
         for room in layout.get('rooms') or []:
             area = float(room['width']) * float(room['depth'])
@@ -70,15 +73,32 @@ def generate_boq_bom(scene: dict[str, Any], wall_thickness_m: float = 0.228) -> 
     paint_area_m2 = plaster_area_m2
     total_floor_area_m2 = sum(floor_area_by_kind.values())
 
-    # Indicative concrete mix (1:2:4 dry volume factor 1.54) for structure + footings
+    # Indicative RCC concrete mix (1:2:4 dry volume factor 1.54) for structure + footings
     total_concrete_m3 = fq['concrete_per_floor_m3'] * storeys + fq['footings_m3']
     dry_concrete_m3 = total_concrete_m3 * 1.54
     cement_m3 = dry_concrete_m3 * (1.0 / 7.0)
     cement_bags_50kg = int(math.ceil(cement_m3 / 0.035))
     sand_m3 = dry_concrete_m3 * (2.0 / 7.0)
     aggregate_m3 = dry_concrete_m3 * (4.0 / 7.0)
-    steel_kg = round(fq['illustrative_column_steel_per_floor_kg'] * storeys, 2)
-    formwork_m2 = round(fq['formwork_per_floor_m2'] * storeys, 2)
+
+    # Masonry mortar (1:6 mix, ~30% wet mortar of brickwork volume, 1.33 dry factor)
+    masonry_dry_mortar_m3 = masonry_volume_m3 * 0.30 * 1.33
+    masonry_cement_bags = int(math.ceil((masonry_dry_mortar_m3 * (1.0 / 7.0)) / 0.035))
+    masonry_sand_m3 = masonry_dry_mortar_m3 * (6.0 / 7.0)
+
+    # Plaster mortar (1:4 mix, 12mm average thickness, 1.33 dry factor)
+    plaster_dry_mortar_m3 = plaster_area_m2 * 0.012 * 1.33
+    plaster_cement_bags = int(math.ceil((plaster_dry_mortar_m3 * (1.0 / 5.0)) / 0.035))
+    plaster_sand_m3 = plaster_dry_mortar_m3 * (4.0 / 5.0)
+
+    # Realistic concept reinforcement steel (~90 kg/m³ of total RCC concrete volume)
+    column_steel_illustrative_kg = round(fq['illustrative_column_steel_per_floor_kg'] * storeys, 2)
+    steel_kg = round(total_concrete_m3 * 90.0, 2)
+
+    # Formwork / shuttering contact area: slab soffit + slab edges + beams + columns + footings sides
+    footing_formwork_m2 = sum(2.0 * (f['width'] + f['depth']) * f['height'] for f in frame.get('footings', []))
+    slab_edge_formwork_m2 = sum(2.0 * (s['width'] + s['depth']) * s['height'] for s in frame.get('slabs', [])) * storeys
+    formwork_m2 = round(fq['formwork_per_floor_m2'] * storeys + footing_formwork_m2 + slab_edge_formwork_m2, 2)
 
     # 2. Electrical BOM across all storeys
     elec_devices: dict[str, int] = {}
@@ -125,17 +145,22 @@ def generate_boq_bom(scene: dict[str, Any], wall_thickness_m: float = 0.228) -> 
     # Flat itemized BOQ rows (ideal for tables & CSV export)
     items = [
         dict(category='Civil', item='RCC Concrete (Frame + Slabs + Footings)', quantity=round(total_concrete_m3, 2), unit='m³'),
-        dict(category='Civil', item='Reinforcement Steel (Illustrative Columns)', quantity=steel_kg, unit='kg'),
-        dict(category='Civil', item='Formwork / Shuttering Contact Area', quantity=formwork_m2, unit='m²'),
-        dict(category='Civil', item='Cement (50 kg bags, est. 1:2:4 mix)', quantity=cement_bags_50kg, unit='bags'),
-        dict(category='Civil', item='Sand (Fine Aggregate, est.)', quantity=round(sand_m3, 2), unit='m³'),
-        dict(category='Civil', item='Crush / Coarse Aggregate (est.)', quantity=round(aggregate_m3, 2), unit='m³'),
+        dict(category='Civil', item='Reinforcement Steel (est. 90 kg/m³ RCC)', quantity=steel_kg, unit='kg'),
+        dict(category='Civil', item='Formwork / Shuttering Contact Area (incl. Footings & Edges)', quantity=formwork_m2, unit='m²'),
+        dict(category='Civil', item='Cement — RCC Mix (50 kg bags, 1:2:4)', quantity=cement_bags_50kg, unit='bags'),
+        dict(category='Civil', item='Sand — RCC Mix (Fine Aggregate, est.)', quantity=round(sand_m3, 2), unit='m³'),
+        dict(category='Civil', item='Crush / Coarse Aggregate — RCC Mix (est.)', quantity=round(aggregate_m3, 2), unit='m³'),
         dict(category='Masonry', item='Brickwork / Block Masonry (net)', quantity=round(masonry_volume_m3, 2), unit='m³'),
         dict(category='Masonry', item='Bricks (approx. 500/m³)', quantity=bricks_est, unit='pcs'),
+        dict(category='Masonry', item='Cement — Masonry Mortar (50 kg bags, 1:6)', quantity=masonry_cement_bags, unit='bags'),
+        dict(category='Masonry', item='Sand — Masonry Mortar (1:6)', quantity=round(masonry_sand_m3, 2), unit='m³'),
         dict(category='Finishing', item='Internal/External Plaster (2 sides)', quantity=round(plaster_area_m2, 2), unit='m²'),
+        dict(category='Finishing', item='Cement — Plaster Mortar (50 kg bags, 1:4, 12mm)', quantity=plaster_cement_bags, unit='bags'),
+        dict(category='Finishing', item='Sand — Plaster Mortar (1:4, 12mm)', quantity=round(plaster_sand_m3, 2), unit='m³'),
         dict(category='Finishing', item='Paintable Wall Area', quantity=round(paint_area_m2, 2), unit='m²'),
         dict(category='Finishing', item='Total Flooring Area', quantity=round(total_floor_area_m2, 2), unit='m²'),
-        dict(category='Openings', item='Doors / Portals', quantity=door_count, unit='nos'),
+        dict(category='Openings', item='Doors', quantity=door_count, unit='nos'),
+        dict(category='Openings', item='Portals / Archways', quantity=portal_count, unit='nos'),
         dict(category='Openings', item='Windows', quantity=window_count, unit='nos'),
         dict(category='Electrical', item='Breakers / MCBs + RCCB (concept schedule)', quantity=breaker_count, unit='nos'),
         dict(category='Plumbing', item='Floor Drains (wet rooms)', quantity=floor_drain_count, unit='nos'),
@@ -161,9 +186,12 @@ def generate_boq_bom(scene: dict[str, Any], wall_thickness_m: float = 0.228) -> 
             net_wall_area_m2=round(net_wall_area, 2),
             total_concrete_m3=round(total_concrete_m3, 2),
             cement_bags_50kg=cement_bags_50kg,
+            total_cement_bags_all_works=cement_bags_50kg + masonry_cement_bags + plaster_cement_bags,
             bricks_est=bricks_est,
             steel_kg=steel_kg,
+            column_steel_illustrative_kg=column_steel_illustrative_kg,
             door_count=door_count,
+            portal_count=portal_count,
             window_count=window_count,
             total_electrical_conduit_m=round(sum(elec_conduit_m.values()), 2),
             total_plumbing_pipe_m=round(sum(plumb_pipes_m.values()), 2),
@@ -173,20 +201,25 @@ def generate_boq_bom(scene: dict[str, Any], wall_thickness_m: float = 0.228) -> 
             civil=dict(
                 concrete_m3=round(total_concrete_m3, 2),
                 steel_kg=steel_kg,
+                column_steel_illustrative_kg=column_steel_illustrative_kg,
                 formwork_m2=formwork_m2,
                 cement_bags_50kg=cement_bags_50kg,
                 sand_m3=round(sand_m3, 2),
                 aggregate_m3=round(aggregate_m3, 2),
                 masonry_m3=round(masonry_volume_m3, 2),
                 bricks_est=bricks_est,
+                masonry_cement_bags=masonry_cement_bags,
+                masonry_sand_m3=round(masonry_sand_m3, 2),
             ),
             finishing=dict(
                 plaster_area_m2=round(plaster_area_m2, 2),
+                plaster_cement_bags=plaster_cement_bags,
+                plaster_sand_m3=round(plaster_sand_m3, 2),
                 paint_area_m2=round(paint_area_m2, 2),
                 floor_area_m2=round(total_floor_area_m2, 2),
                 floor_area_by_kind={k: round(v, 2) for k, v in sorted(floor_area_by_kind.items())},
             ),
-            openings=dict(doors=door_count, windows=window_count),
+            openings=dict(doors=door_count, portals=portal_count, windows=window_count),
             electrical=dict(
                 devices=dict(sorted(elec_devices.items())),
                 conduit_m={k: round(v, 2) for k, v in sorted(elec_conduit_m.items())},

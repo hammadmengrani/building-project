@@ -370,3 +370,106 @@ def repair_floorplan_scene(raw_scene):
     scene['openings'] = kept
     errors = validate(scene)
     return scene, errors, actions
+
+
+def _color(r, g, b):
+    return {'r': float(r), 'g': float(g), 'b': float(b)}
+
+
+def auto_furnish_scene(raw_scene, replace=False):
+    """Deterministically populate rooms with sofa, TV, bed, kitchen, bathroom fixtures, etc.
+
+    Preserves all room geometry, names, doors, and windows.
+    """
+    from geometry import bbox, intersects
+    scene = Scene.model_validate(raw_scene).model_dump()
+    rooms = scene['rooms']
+    existing = [] if replace else list(scene.get('furniture') or [])
+    placed_bboxes = [bbox(item) for item in existing]
+    next_id = len(existing) + 1
+    added = 0
+
+    def _try_add(room, kind, w, d, h, cx, cy, rot_deg, color):
+        nonlocal next_id, added
+        margin = 0.14
+        rx0, ry0 = room['x'] + margin, room['y'] + margin
+        rx1, ry1 = room['x'] + room['width'] - margin, room['y'] + room['depth'] - margin
+        eff_w = d if abs(rot_deg % 180 - 90) < 1 else w
+        eff_d = w if abs(rot_deg % 180 - 90) < 1 else d
+        if eff_w > rx1 - rx0 + 0.01 or eff_d > ry1 - ry0 + 0.01:
+            return False
+        cx = min(max(cx, rx0 + eff_w / 2.0), rx1 - eff_w / 2.0)
+        cy = min(max(cy, ry0 + eff_d / 2.0), ry1 - eff_d / 2.0)
+        item = {
+            'id': f'furn_{next_id}',
+            'room_id': room['id'],
+            'kind': kind,
+            'x': _round(cx),
+            'y': _round(cy),
+            'width': _round(w),
+            'depth': _round(d),
+            'height': _round(h),
+            'rotation_deg': float(rot_deg),
+            'color': color,
+            'design_variant': 0,
+        }
+        ib = bbox(item)
+        # Skip if overlapping another placed furniture item
+        if any(intersects(ib, other) for other in placed_bboxes):
+            return False
+        # Skip if blocking a door leaf opening zone
+        for o in scene['openings']:
+            if o['kind'] != 'door':
+                continue
+            ox, oy, ow = o['x'], o['y'], o['width']
+            db = (ox - ow / 2.0, oy - 0.55, ox + ow / 2.0, oy + 0.55) if o['axis'] == 'x' else (ox - 0.55, oy - ow / 2.0, ox + 0.55, oy + ow / 2.0)
+            if intersects(ib, db):
+                return False
+        existing.append(item)
+        placed_bboxes.append(ib)
+        next_id += 1
+        added += 1
+        return True
+
+    for room in rooms:
+        kind = str(room.get('kind') or '').lower()
+        name = str(room.get('name') or '').lower()
+        rx, ry, rw, rd = room['x'], room['y'], room['width'], room['depth']
+        cx, cy = rx + rw / 2.0, ry + rd / 2.0
+
+        # Skip rooms that already have furniture unless replace=True
+        if any(item['room_id'] == room['id'] for item in existing):
+            continue
+
+        if kind == 'bedroom' or 'bed' in name:
+            _try_add(room, 'bed', 1.8, 2.0, 0.55, cx, ry + rd - 1.18, 0, _color(0.78, 0.72, 0.64))
+            _try_add(room, 'wardrobe', 1.6, 0.58, 2.1, rx + rw - 0.96, ry + 0.48, 0, _color(0.46, 0.34, 0.24))
+            _try_add(room, 'tv', 1.15, 0.10, 0.70, cx, ry + 0.28, 0, _color(0.12, 0.13, 0.16))
+
+        elif kind == 'living' or any(k in name for k in ('lounge', 'drawing', 'living')):
+            _try_add(room, 'sofa', 2.2, 0.9, 0.85, cx, ry + 0.68, 0, _color(0.32, 0.38, 0.46))
+            _try_add(room, 'table', 1.1, 0.65, 0.45, cx, cy, 0, _color(0.55, 0.40, 0.26))
+            _try_add(room, 'media_console', 1.6, 0.42, 0.52, cx, ry + rd - 0.40, 180, _color(0.28, 0.22, 0.18))
+            _try_add(room, 'tv', 1.35, 0.10, 0.78, cx, ry + rd - 0.28, 180, _color(0.10, 0.11, 0.14))
+
+        elif kind == 'kitchen' or 'kitchen' in name:
+            _try_add(room, 'kitchen', min(2.4, max(1.4, rw - 0.5)), 0.62, 0.90, cx, ry + rd - 0.50, 0, _color(0.84, 0.82, 0.78))
+            _try_add(room, 'fridge', 0.72, 0.72, 1.80, rx + 0.54, ry + 0.56, 0, _color(0.76, 0.78, 0.82))
+            _try_add(room, 'stove', 0.62, 0.62, 0.90, rx + rw - 0.50, ry + 0.52, 0, _color(0.22, 0.24, 0.28))
+
+        elif kind == 'bathroom' or 'bath' in name or 'washroom' in name:
+            _try_add(room, 'toilet', 0.42, 0.68, 0.78, rx + 0.42, ry + rd - 0.52, 0, _color(0.95, 0.96, 0.97))
+            _try_add(room, 'basin', 0.56, 0.44, 0.84, rx + rw - 0.46, ry + rd - 0.42, 0, _color(0.94, 0.95, 0.96))
+            _try_add(room, 'shower', 0.90, 0.90, 2.0, rx + rw - 0.62, ry + 0.62, 0, _color(0.80, 0.88, 0.92))
+
+        elif kind == 'dining' or 'dining' in name:
+            _try_add(room, 'table', 1.6, 0.95, 0.76, cx, cy, 0, _color(0.50, 0.35, 0.22))
+            _try_add(room, 'chair', 0.48, 0.48, 0.88, cx - 0.5, cy - 0.78, 0, _color(0.42, 0.30, 0.20))
+            _try_add(room, 'chair', 0.48, 0.48, 0.88, cx + 0.5, cy + 0.78, 180, _color(0.42, 0.30, 0.20))
+
+        elif kind == 'office' or 'study' in name:
+            _try_add(room, 'table', 1.4, 0.70, 0.75, cx, ry + rd - 0.55, 0, _color(0.48, 0.34, 0.22))
+            _try_add(room, 'chair', 0.50, 0.50, 0.92, cx, ry + rd - 1.25, 0, _color(0.24, 0.26, 0.30))
+
+    scene['furniture'] = existing
+    return scene, added, validate(scene)

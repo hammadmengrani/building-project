@@ -355,6 +355,10 @@ class Handler(BaseHTTPRequestHandler):
                 from floorplan_scene import repair_floorplan_scene
                 repaired, errors, actions = repair_floorplan_scene(payload.get('scene'))
                 return self.send_json({'valid': not errors, 'errors': errors, 'actions': actions, 'scene': repaired})
+            if req_path == '/api/auto-furnish':
+                from floorplan_scene import auto_furnish_scene
+                furnished, added, errors = auto_furnish_scene(payload.get('scene'), replace=bool(payload.get('replace')))
+                return self.send_json({'valid': not errors, 'errors': errors, 'added': added, 'scene': furnished})
             if req_path == '/api/boq':
                 from boq import generate_boq_bom, boq_to_csv
                 scene = Scene.model_validate(payload.get('scene')).model_dump()

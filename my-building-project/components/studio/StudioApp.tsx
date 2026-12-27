@@ -991,13 +991,13 @@ export default function StudioApp() {
     setPhase("ready");
     setWorkspaceMode("floorplan");
     clearFloorplanUpload();
-    addAiText(
-      result.warnings?.length
-        ? `Map tayyar hai; extracted coordinates/dimensions move nahi ki gayin. Warnings:\n• ${result.warnings.join(
-            "\n• ",
-          )}`
-        : "Map tayyar hai. Extracted room coordinates aur dimensions preserve ki gayi hain; ab 2D map inspect karke 3D visualization bana sakte hain.",
-    );
+    addMessage({
+      role: "ai",
+      kind: "completion",
+      scene: result.scene,
+      brief: null,
+      text: "Floor plan ready hai! Rooms aur doors check karein, Auto-Furnish se furniture/fixtures add karein, ya seedha 3D Visualization banayein.",
+    });
     await validateFloorPlan(result.scene);
   };
 
@@ -1082,6 +1082,43 @@ export default function StudioApp() {
     } catch (error) {
       showNotice(
         error instanceof Error ? error.message : "Door repair failed.",
+        true,
+        true,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const autoFurnishFloorPlan = async () => {
+    const currentScene = sceneRef.current;
+    if (!currentScene || busyRef.current) return;
+    setBusy(true);
+    try {
+      const response = await api<{
+        valid: boolean;
+        errors: string[];
+        added: number;
+        scene: Scene;
+      }>(
+        "/api/auto-furnish",
+        { scene: currentScene, replace: false },
+        configRef.current?.token || "",
+      );
+      const nextScene = response.scene;
+      setScene(nextScene);
+      setFpBaselineScene(clone(nextScene));
+      setFpSceneKey((value) => value + 1);
+      setDirty(true);
+      await validateFloorPlan(nextScene);
+      addAiText(
+        response.added > 0
+          ? `Auto-Furnish complete! ${response.added} items (sofa, TV, bed, kitchen, bathroom fixtures) add ho gaye. Aap drag/rotate karke adjust kar sakte hain.`
+          : "Tamam rooms mein furniture pehle se mojood hai ya jagah kam thi.",
+      );
+    } catch (error) {
+      showNotice(
+        error instanceof Error ? error.message : "Auto-furnish failed.",
         true,
         true,
       );
@@ -1632,6 +1669,9 @@ export default function StudioApp() {
             },
             onRepair: () => {
               void repairFloorPlanWithAI();
+            },
+            onAutoFurnish: () => {
+              void autoFurnishFloorPlan();
             },
             onReset: resetFloorPlan,
           }}

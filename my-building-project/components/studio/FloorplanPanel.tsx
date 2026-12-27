@@ -22,6 +22,7 @@ type Props = {
   onBuild: () => void;
   onReset: () => void;
   onRepair?: () => void;
+  onAutoFurnish?: () => void;
 };
 
 function floorPlanColor(color: any) {
@@ -51,6 +52,7 @@ export default function FloorplanPanel({
   onBuild,
   onReset,
   onRepair,
+  onAutoFurnish,
 }: Props) {
   const floors = useMemo(() => scene.upper_floors || [], [scene.upper_floors]);
   const [level, setLevel] = useState("0");
@@ -315,6 +317,17 @@ export default function FloorplanPanel({
           >
             {statusText || "Ready"}
           </span>
+          {onAutoFurnish && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onAutoFurnish}
+              className="rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-500/22 disabled:opacity-40"
+              title="Rooms mein sofa, TV, bed, kitchen aur bathroom fixtures add karein"
+            >
+              🪑 Auto-Furnish
+            </button>
+          )}
           {!statusValid && onRepair && (
             <button
               type="button"
