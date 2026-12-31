@@ -288,7 +288,7 @@ def run_job(job_id, kind, payload):
                 pass
         name = type(exc).__name__
         if name == 'RateLimitError':
-            message = rate_limit_message(exc)
+            message = rate_limit_message(exc, retried=bool(getattr(exc, 'studio_retried', False)))
         elif name in ('APIConnectionError', 'APIStatusError', 'AuthenticationError'):
             message = {'APIConnectionError': 'Could not connect to Groq. No automatic retry was sent.', 'AuthenticationError': 'Groq API key was rejected. Check the parent .env.', 'APIStatusError': 'Groq request failed. Check model access and account status.'}[name]
         else:

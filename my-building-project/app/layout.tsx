@@ -15,8 +15,9 @@ const dmSans = DM_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "FORM / Architectural Studio",
-  description: "AI design. Human control.",
+  title: "Apna Ghar Studio",
+  description:
+    "Plan a home with an AI-assisted brief, editable floor plan and interactive 3D workspace.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

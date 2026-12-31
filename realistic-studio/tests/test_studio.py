@@ -80,7 +80,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual(14, result.scene.width)
         self.assertEqual([], validate(result.scene.model_dump()))
-        self.assertLessEqual(calls[0]['max_completion_tokens'], 8000)
+        self.assertLessEqual(calls[0]['max_completion_tokens'], 4000)
         self.assertGreater(calls[0]['max_completion_tokens'], 1000)
         self.assertNotIn('openings', calls[0]['messages'][1]['content'])
         self.assertIn('A furnished bungalow', calls[0]['messages'][1]['content'])
@@ -262,6 +262,59 @@ class InterpretTests(unittest.TestCase):
         self.assertEqual('living', kinds['living'])
         self.assertEqual('storage', kinds['kitchen'])
         self.assertEqual(['ok'], reply.assumptions)
+
+    def test_provider_array_wrapper_recovers_brief_object(self):
+        brief = json.loads((ROOT / 'assets/l-courtyard-brief.json').read_text())
+        kitchen = next(room for room in brief['rooms'] if room['kind'] == 'kitchen')
+        kitchen['attached_to'] = 'living'
+        packet = {'message': 'Ready', 'ready': True, 'assumptions': [], 'unsupported': [], 'brief': brief}
+        content = json.dumps([packet, 'questions', ':', []])
+        calls = []
+
+        class Completions:
+
+            def create(self, **kwargs):
+                calls.append(kwargs)
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content), finish_reason='stop')])
+        client = SimpleNamespace(chat=SimpleNamespace(completions=Completions()))
+        result = design('A furnished bungalow', client=client)
+        self.assertTrue(result.ready, result.message)
+        self.assertEqual(1, len(calls))
+        self.assertIsNotNone(result.scene)
+        self.assertEqual([], validate(result.scene.model_dump()))
+        self.assertIsNone(next(room for room in result.brief.rooms if room.kind == 'kitchen').attached_to)
+
+    def test_minute_rate_limit_waits_and_retries_once(self):
+        brief = json.loads((ROOT / 'assets/l-courtyard-brief.json').read_text())
+        packet = {'message': 'Ready', 'ready': True, 'assumptions': [], 'unsupported': [], 'brief': brief}
+        content = json.dumps(packet)
+        calls = []
+
+        class FakeRateLimit(Exception):
+            def __init__(self):
+                self.response = SimpleNamespace(headers={
+                    'retry-after': '2',
+                    'x-ratelimit-remaining-tokens': '5306',
+                    'x-ratelimit-reset-tokens': '20.205s',
+                    'x-ratelimit-remaining-requests': '98',
+                    'x-ratelimit-reset-requests': '28m48s',
+                })
+
+        class Completions:
+
+            def create(self, **kwargs):
+                calls.append(kwargs)
+                if len(calls) == 1:
+                    raise FakeRateLimit()
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content), finish_reason='stop')])
+        client = SimpleNamespace(chat=SimpleNamespace(completions=Completions()))
+        with patch('one_shot.RateLimitError', FakeRateLimit), patch('one_shot.time.sleep') as sleep:
+            result = design('A furnished bungalow', client=client)
+        self.assertTrue(result.ready, result.message)
+        self.assertEqual(2, len(calls))
+        sleep.assert_called_once()
+        self.assertGreater(sleep.call_args.args[0], 20)
+        self.assertLessEqual(sleep.call_args.args[0], 25)
 
     def test_schema_failure_saves_raw_response_and_reports_field(self):
         job_id = 'schema-failure-test'

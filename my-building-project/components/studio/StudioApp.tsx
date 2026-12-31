@@ -57,7 +57,11 @@ function needsLayoutSuggestion(message?: string) {
   );
 }
 
-export default function StudioApp() {
+export default function StudioApp({
+  initialStudio = false,
+}: {
+  initialStudio?: boolean;
+}) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<StudioEngine | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -69,7 +73,7 @@ export default function StudioApp() {
 
   const [config, setConfig, configRef] = useRefState<StudioConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
-  const [studioVisible, setStudioVisible] = useState(false);
+  const [studioVisible, setStudioVisible] = useState(initialStudio);
   const [scene, setScene, sceneRef] = useRefState<Scene | null>(null);
   const [, setEdits, editsRef] = useRefState<Edits>({});
   const [source, setSource, sourceRef] = useRefState("example");

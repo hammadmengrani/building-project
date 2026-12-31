@@ -10,7 +10,15 @@ From `/home/hammad/building-project`:
 ./realistic-studio/run.sh --host 0.0.0.0 --port 8504
 ```
 
-Open http://localhost:8504. The server listens on the local network so the mobile app can reach it; keep this unauthenticated development service on a trusted Wi-Fi. The existing parent `venv` is used. Optional Groq limits can be set in `.env` with `GROQ_MAX_CONTEXT_TOKENS` (default `32000`) and `GROQ_MAX_COMPLETION_TOKENS` (default `8000`). For another machine install `requirements.txt` into a Python virtual environment and install Blender on PATH. The parent `.env` supplies `GROQ_API_KEY` and optionally `GROQ_MODEL`; a local `.env` can override these. No key is sent to the browser. Stop the server with Ctrl+C.
+Open http://localhost:8504. The server listens on the local network so the mobile app can reach it; keep this unauthenticated development service on a trusted Wi-Fi. The existing parent `venv` is used. Optional Groq limits can be set in `.env` with `GROQ_MAX_CONTEXT_TOKENS` (default `32000`) and `GROQ_MAX_COMPLETION_TOKENS` (default `4000`). For another machine install `requirements.txt` into a Python virtual environment and install Blender on PATH. The parent `.env` supplies `GROQ_API_KEY` and optionally `GROQ_MODEL`; a local `.env` can override these. No key is sent to the browser. Stop the server with Ctrl+C.
+
+## Local PostgreSQL and pgAdmin
+
+The PostgreSQL and pgAdmin service definition is in `docker-compose.yml`; it is provided for local development and does not run automatically. The database is available only on `127.0.0.1:5433`, named `building_studio`, and persists in the `studio-postgres-data` Docker volume. The Python backend runs on the host and reads `DATABASE_URL` from this directory's ignored `.env`. Application tables are initialized by the backend at startup.
+
+pgAdmin is at http://localhost:5050. It has the `Apna Ghar Studio PostgreSQL` server pre-registered and uses the persistent `studio-pgadmin-data` volume. The Compose file mounts the server registration and initializes the `studio_app` role/database on first use of an empty PostgreSQL volume. Existing volumes keep their data.
+
+`DATABASE_URL`, both PostgreSQL passwords, and the pgAdmin login are stored in `realistic-studio/.env`; never commit this file. Run the services from this directory with `docker compose up -d`, and stop them with `docker compose down`. `docker compose down -v` deletes the persistent database and pgAdmin data volumes; avoid it unless you intend to erase all saved database data.
 
 The example residence is explicitly labelled EXAMPLE RESIDENCE and is generated from `assets/demo.json`, without an AI request. Missing example models are built on server startup. Original texture sets are bundled; regenerate them with `python scripts/make_textures.py` if needed. Three.js 0.180.0 and its MIT licence are vendored locally. The optional Google Fonts stylesheet has system-font fallbacks.
 
@@ -27,7 +35,7 @@ The example residence is explicitly labelled EXAMPLE RESIDENCE and is generated 
 - UV-mapped plaster, stone, timber, tile, grass and fabric with albedo, roughness and normal maps.
 - Rounded edges, window framing, mullions, sills, door handles, entrance canopy and steps, parapets, facade trim, procedural furniture and individual-leaf trees.
 - Project JSON save/open, GLB export with edits, packed Blender project export, viewport PNG screenshot, and a separate Blender Cycles PNG render.
-- Local job queue and status, validated scene data and visible provider errors. Groq is called once to interpret requirements; local partition/door/furniture searches make no provider calls. The old paid repair button has been removed. No automatic provider retries.
+- Local job queue and status, validated scene data and visible provider errors. Groq is called once to interpret requirements; local partition/door/furniture searches make no provider calls. The old paid repair button has been removed. A short Groq token-rate limit (reset within 45 seconds) gets one wait-based automatic retry; longer limits are reported instead of retried.
 - After a confirmed build, the chat provides a scene-grounded walkthrough of the actual footprint, storeys, room dimensions and furnishings, bathroom links, site/pool, exterior settings, material finishes and local validation. This explanation is generated from the built scene and does not make another AI request.
 - If the local planner cannot fit the requested minimum room sizes, the chat offers A/B/C alternatives plus a custom-answer option. Option A locally verifies a larger footprint and any necessary plot expansion. If the supplied plot alone is too small, the planner calculates and verifies a larger plot while preserving the building and outdoor requirements. Updated dimensions are shown for confirmation before building. Footprint search grows each dimension by up to 20 m (never beyond 60 m). The design-brief review card uses larger text for readability.
 

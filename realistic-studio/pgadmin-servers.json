@@ -1,0 +1,15 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Apna Ghar Studio PostgreSQL",
+      "Group": "Servers",
+      "Host": "studio-postgres",
+      "Port": 5432,
+      "MaintenanceDB": "building_studio",
+      "Username": "studio_app",
+      "SSLMode": "prefer",
+      "ConnectNow": true,
+      "Comment": "Local Docker database for Apna Ghar Studio"
+    }
+  }
+}

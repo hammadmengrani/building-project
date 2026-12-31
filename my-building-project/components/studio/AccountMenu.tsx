@@ -4,18 +4,12 @@ import { Eye, EyeOff, Folders, LogIn, LogOut, X } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { studioPost } from "@/lib/studio/api";
+import { passwordRules } from "@/lib/studio/auth";
 import { LOGIN_REQUIRED, setLoggedIn } from "@/lib/studio/session";
 import ProjectsDialog, { type ProjectActions } from "./ProjectsDialog";
 
 type User = { email: string; plan: string };
 type Mode = "login" | "signup";
-
-const passwordRules = [
-  ["8+ characters", (value: string) => value.length >= 8],
-  ["Capital letter", (value: string) => /[A-Z]/.test(value)],
-  ["Small letter", (value: string) => /[a-z]/.test(value)],
-  ["Number", (value: string) => /[0-9]/.test(value)],
-] as const;
 
 const buttonStyle =
   "inline-flex items-center gap-1.5 rounded-xl border border-line bg-panel px-3 py-2 text-[11px] font-medium text-ink/90 transition hover:border-accent/45 hover:bg-raised";

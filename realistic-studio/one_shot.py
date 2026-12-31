@@ -2,13 +2,29 @@
 import json
 import math
 import os
-from groq import Groq
+import time
+from groq import Groq, RateLimitError
 from pydantic import ValidationError
 from schema import Scene
 from intent import BriefResponse, DesignResult, INTENT_PROMPT, sanitize_brief_payload, fallback_clarification_questions
 from planner import compile_brief, summarize_scene, PlanningError
+from provider_errors import rate_limit_wait_seconds
 
 LANGUAGE_HINT = "Write the reply message in the same language as the user's requirements."
+DEFAULT_MAX_COMPLETION_TOKENS = 4000
+RATE_LIMIT_RETRY_CAP_SECONDS = 45
+_SCHEMA_NOISE = {
+    'title', 'description', 'default', 'minLength', 'maxLength', 'minItems', 'maxItems',
+    'additionalProperties',
+}
+
+
+def _compact_schema(value):
+    if isinstance(value, dict):
+        return {key: _compact_schema(item) for key, item in value.items() if key not in _SCHEMA_NOISE}
+    if isinstance(value, list):
+        return [_compact_schema(item) for item in value]
+    return value
 
 
 class ProviderSchemaError(ValueError):
@@ -39,20 +55,36 @@ def interpret(requirements, previous=None, redesign=False, api_key=None, model_n
     if not api_key and client is None:
         raise ValueError('Parent project ki .env mein GROQ_API_KEY set karo.')
     instructions = INTENT_PROMPT + """
-Schema: """ + json.dumps(BriefResponse.model_json_schema(), separators=(',', ':'))
+Top-level response contract: one JSON object matching this schema, never an array. Include all keys inside the object.
+Schema: """ + json.dumps(_compact_schema(BriefResponse.model_json_schema()), separators=(',', ':'))
     if language_hint:
         instructions += "\nLanguage: " + language_hint
     data = {'requirements': requirements, 'previous_scene_summary': summarize_scene(previous) if previous else None, 'different_layout_requested': redesign}
     messages = [{'role': 'system', 'content': instructions}, {'role': 'user', 'content': json.dumps(data, separators=(',', ':'))}]
     estimated_input = math.ceil(sum((len(m['content']) for m in messages)) / 3) + 200
     max_context = positive_int_env('GROQ_MAX_CONTEXT_TOKENS', 32000, 4000)
-    max_completion = positive_int_env('GROQ_MAX_COMPLETION_TOKENS', 8000, 1000)
+    max_completion = positive_int_env('GROQ_MAX_COMPLETION_TOKENS', DEFAULT_MAX_COMPLETION_TOKENS, 1000)
     limit = min(max_completion, max_context - estimated_input)
     if limit < 1000:
         raise ValueError('Brief is too long for the configured Groq token budget. Simplify the requirements or increase GROQ_MAX_CONTEXT_TOKENS. No API call was sent.')
     if client is None:
         client = Groq(api_key=api_key, timeout=120, max_retries=0)
-    result = client.chat.completions.create(model=model_name, messages=messages, temperature=0.2, reasoning_effort='low', max_completion_tokens=limit, response_format={'type': 'json_object'})
+    request = dict(model=model_name, messages=messages, temperature=0.2, reasoning_effort='low', max_completion_tokens=limit, response_format={'type': 'json_object'})
+    try:
+        result = client.chat.completions.create(**request)
+    except RateLimitError as exc:
+        wait = rate_limit_wait_seconds(exc, RATE_LIMIT_RETRY_CAP_SECONDS)
+        if wait is None:
+            raise
+        time.sleep(wait)
+        try:
+            result = client.chat.completions.create(**request)
+        except RateLimitError as retry_exc:
+            try:
+                retry_exc.studio_retried = True
+            except Exception:
+                pass
+            raise
     choice = result.choices[0]
     if choice.finish_reason != 'stop':
         if choice.finish_reason == 'length':
