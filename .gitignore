@@ -1,0 +1,5 @@
+/my-building-project/node_modules/
+/my-building-project/.next/
+/my-building-project/next-env.d.ts
+/raster2seq-docker/cache/
+/building_proj/
