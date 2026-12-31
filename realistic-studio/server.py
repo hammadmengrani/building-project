@@ -26,6 +26,9 @@ from floorplan import analyze_floorplan
 from floorplan_scene import scene_from_floorplan
 from floorplan_raster import analyze_raster_floorplan
 from provider_errors import rate_limit_message
+from db import DatabaseError, init_db
+import auth
+import projects
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT.parent / '.env')
 load_dotenv(ROOT / '.env', override=True)
@@ -294,17 +297,78 @@ def run_job(job_id, kind, payload):
 
 class Handler(BaseHTTPRequestHandler):
 
-    def send_json(self, data, status=200):
+    def session_token(self):
+        # The website sends a cookie; the phone app sends a Bearer header.
+        scheme, _, bearer = self.headers.get('Authorization', '').partition(' ')
+        if scheme == 'Bearer' and bearer:
+            return bearer
+        for part in self.headers.get('Cookie', '').split(';'):
+            name, _, value = part.strip().partition('=')
+            if name == 'studio_session':
+                return value
+        return ''
+
+    def auth_request(self, path, payload=None):
+        """Handle /api/auth/*. Browsers get an HttpOnly cookie; only the phone app is given the token itself."""
+        try:
+            if path == '/api/auth/me' and payload is None:
+                return self.send_json({'user': auth.user_for_token(self.session_token())})
+            if path in ('/api/auth/signup', '/api/auth/login') and payload is not None:
+                action = auth.signup if path.endswith('signup') else auth.login
+                user, token = action(payload.get('email'), payload.get('password'))
+                if payload.get('client') == 'mobile':
+                    return self.send_json({'user': user, 'session': token})
+                return self.send_json({'user': user}, cookie=(token, auth.SESSION_SECONDS))
+            if path == '/api/auth/logout' and payload is not None:
+                auth.logout(self.session_token())
+                return self.send_json({'user': None}, cookie=('', 0))
+            return self.send_error(404)
+        except auth.AuthError as exc:
+            return self.send_json({'message': str(exc)}, exc.status)
+        except (RuntimeError, DatabaseError):
+            return self.send_json({'message': 'Database se connection nahi ho saka. PostgreSQL aur .env check karein.'}, 503)
+
+    def project_request(self, path, payload=None):
+        """Handle /api/projects for the logged-in user."""
+        try:
+            user_id = auth.user_id_for_token(self.session_token())
+            if payload is None:
+                if path == '/api/projects':
+                    return self.send_json(projects.list_projects(user_id))
+                return self.send_json(projects.get_project(user_id, path.rsplit('/', 1)[-1]))
+            if path == '/api/projects':
+                saved = projects.save_project(
+                    user_id, checked_scene(payload.get('scene')), checked_edits(payload.get('edits', {})),
+                    name=payload.get('name'), prompt=payload.get('prompt', ''), project_id=payload.get('id'))
+                return self.send_json(saved)
+            if path == '/api/projects/delete':
+                projects.delete_project(user_id, payload.get('id'))
+                return self.send_json({'deleted': True})
+            return self.send_error(404)
+        except (auth.AuthError, projects.ProjectError) as exc:
+            return self.send_json({'message': str(exc)}, exc.status)
+        except (ValueError, TypeError, KeyError) as exc:
+            return self.send_json({'message': str(exc)[:5000]}, 400)
+        except (RuntimeError, DatabaseError):
+            return self.send_json({'message': 'Database se connection nahi ho saka. PostgreSQL aur .env check karein.'}, 503)
+
+    def send_json(self, data, status=200, cookie=None):
         raw = json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(raw)))
         self.send_header('Cache-Control', 'no-store')
+        if cookie:
+            self.send_header('Set-Cookie', f'studio_session={cookie[0]}; Max-Age={cookie[1]}; Path=/; HttpOnly; SameSite=Lax')
         self.end_headers()
         self.wfile.write(raw)
 
     def do_GET(self):
         path = urlparse(self.path).path
+        if path.startswith('/api/auth/'):
+            return self.auth_request(path)
+        if path == '/api/projects' or path.startswith('/api/projects/'):
+            return self.project_request(path)
         if path == '/api/config':
             return self.send_json({'token': TOKEN, 'groq': bool(os.getenv('GROQ_API_KEY')), 'blender': bool(shutil.which('blender')), 'docker': bool(shutil.which('docker')), 'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b'), 'api_version': 7, 'features': ['interpret', 'build-brief', 'plan-brief', 'validate-scene', 'suggest-layout', 'floorplan', 'floorplan-raster', 'boq', 'raster2seq']})
         if path.startswith('/api/jobs/'):
@@ -347,6 +411,17 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise ValueError('Expected JSON object')
+            if req_path.startswith('/api/auth/'):
+                return self.auth_request(req_path, payload)
+            if req_path == '/api/projects' or req_path.startswith('/api/projects/'):
+                return self.project_request(req_path, payload)
+            # Everything else builds, analyses or prices a design: logged-in users only.
+            try:
+                auth.user_id_for_token(self.session_token())
+            except auth.AuthError as exc:
+                return self.send_json({'message': str(exc)}, exc.status)
+            except (RuntimeError, DatabaseError):
+                return self.send_json({'message': 'Database se connection nahi ho saka. PostgreSQL aur .env check karein.'}, 503)
             if req_path == '/api/validate-scene':
                 scene = Scene.model_validate(payload.get('scene')).model_dump()
                 errors = validate(scene)
@@ -409,6 +484,10 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=8504)
     parser.add_argument('--host', default='0.0.0.0')
     args = parser.parse_args()
+    try:
+        init_db()
+    except (RuntimeError, DatabaseError):
+        print('WARNING: database not connected. Check DATABASE_URL in realistic-studio/.env and that PostgreSQL is running.')
     if not all(((OUTPUT / 'example' / (mode + '.glb')).exists() for mode in ('exterior', 'interior', 'cutaway'))):
         blender = shutil.which('blender')
         if blender:

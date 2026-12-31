@@ -6,6 +6,7 @@ export type Project = {
   name: string;
   created: number;
   origin?: string;
+  owner?: string;
   scene?: any;
   views: Record<string, Model>;
 };
@@ -16,6 +17,19 @@ export type Job = {
   scene?: any;
   model?: string;
 };
+// The logged-in session, sent only to the configured studio.
+let session = { origin: "", token: "" };
+export function setSession(origin: string, token: string) {
+  session = { origin, token };
+}
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
 export async function request(
   origin: string,
   path: string,
@@ -34,6 +48,9 @@ export async function request(
         headers: {
           "Content-Type": "application/json",
           ...(token ? { "X-Studio-Token": token } : {}),
+          ...(session.token && origin === session.origin
+            ? { Authorization: `Bearer ${session.token}` }
+            : {}),
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
@@ -53,7 +70,10 @@ export async function request(
       );
     }
     if (!response.ok)
-      throw new Error(data.message || `Server returned ${response.status}`);
+      throw new RequestError(
+        data.message || `Server returned ${response.status}`,
+        response.status,
+      );
     return data;
   } finally {
     clearTimeout(timeout);

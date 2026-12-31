@@ -1,5 +1,6 @@
 "use client";
 
+import { promptLogin } from "./session";
 import type { JobResult } from "./types";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -32,11 +33,27 @@ export async function api<T = Record<string, unknown>>(
     );
   }
   if (!res.ok) {
+    // The session ended: show the login window. (A wrong password is also 401.)
+    if (res.status === 401 && !path.startsWith("/api/auth/")) promptLogin();
     throw new Error(
       typeof data.message === "string" ? data.message : "Request failed",
     );
   }
   return data as T;
+}
+
+/** POST with a freshly read token, which changes whenever the backend restarts. */
+export async function studioPost<T = Record<string, unknown>>(
+  path: string,
+  payload: unknown,
+): Promise<T> {
+  let token: unknown;
+  try {
+    token = (await (await fetch("/api/config")).json()).token;
+  } catch {
+    throw new Error("Server se connection nahi ho saka. Backend chalu karein.");
+  }
+  return api<T>(path, payload, String(token));
 }
 
 export async function runJob(

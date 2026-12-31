@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { requireLogin } from "@/lib/studio/session";
 import { StudioEngine, type EngineSettings } from "@/lib/studio/engine";
 import { api, fetchBoq, fetchBoqCsv, runJob } from "@/lib/studio/api";
 import { prepareUpload } from "@/lib/studio/upload";
@@ -1602,6 +1603,32 @@ export default function StudioApp() {
         onRender={() => {
           void renderImageAction();
         }}
+        projects={{
+          getProject: () =>
+            sceneRef.current
+              ? {
+                  scene: sceneRef.current,
+                  edits: editsRef.current,
+                  prompt: lastPromptRef.current,
+                }
+              : null,
+          onProjectSaved: () => setDirty(false),
+          onOpenProject: (project) => {
+            if (
+              dirtyRef.current &&
+              !window.confirm("Unsaved changes khatam ho jayengi. Open karein?")
+            ) {
+              return;
+            }
+            // Same path as opening a saved project file.
+            void openProjectFile(
+              new File(
+                [JSON.stringify({ version: 1, ...project })],
+                "project.json",
+              ),
+            );
+          },
+        }}
       />
       <input
         ref={fileInputRef}
@@ -1628,7 +1655,7 @@ export default function StudioApp() {
           onRemoveUpload={clearFloorplanUpload}
           onSubmit={handleLandingSubmit}
           onLoadExample={() => {
-            void demo();
+            if (requireLogin()) void demo();
           }}
         />
       )}

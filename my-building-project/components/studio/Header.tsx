@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { FolderOpen, Save, Camera, House } from "lucide-react";
+import AccountMenu from "./AccountMenu";
+import type { ProjectActions } from "./ProjectsDialog";
 
 type Props = {
   inStudio: boolean;
@@ -10,6 +12,7 @@ type Props = {
   onSave: () => void;
   onOpen: () => void;
   onRender: () => void;
+  projects: Omit<ProjectActions, "busy">;
 };
 
 export default function Header({
@@ -19,9 +22,10 @@ export default function Header({
   onSave,
   onOpen,
   onRender,
+  projects,
 }: Props) {
   return (
-    <header className="relative z-10 flex h-[62px] flex-shrink-0 items-center gap-3 border-b border-line bg-panel px-5 max-[800px]:h-[56px] max-[800px]:px-3.5">
+    <header className="sticky top-0 z-30 flex h-[62px] flex-shrink-0 items-center gap-3 border-b border-line bg-panel px-5 max-[800px]:h-[56px] max-[800px]:px-3.5">
       <Link href="/" className="group flex items-center gap-2.5">
         <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-white shadow-sm transition group-hover:bg-accent-strong">
           <House size={19} strokeWidth={1.8} />
@@ -88,6 +92,10 @@ export default function Header({
           </div>
         </>
       )}
+
+      <div className={inStudio ? "" : "ml-auto"}>
+        <AccountMenu {...projects} busy={busy} />
+      </div>
     </header>
   );
 }

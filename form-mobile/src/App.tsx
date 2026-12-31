@@ -18,6 +18,8 @@ import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BACKEND_URL } from "./lib/config";
 import { completedProject, Job, Project, request } from "./lib/api";
+import { Account, forgetAccount, restoreAccount, signOut } from "./lib/auth";
+import AuthScreen from "./AuthScreen";
 import Viewer from "./ar/Viewer";
 import sampleManifest from "../assets/sample-manifest.json";
 
@@ -43,7 +45,7 @@ const SAMPLE: Project = {
   ),
 };
 const KEY = "form.mobile.v1";
-type Pending = { origin: string; id: string };
+type Pending = { origin: string; id: string; owner?: string };
 function isSavedProject(value: any): value is Project {
   const bounds = value?.views?.exterior?.bounds;
   return Boolean(
@@ -97,6 +99,32 @@ export default function App() {
   const active = useRef(false);
   const pollRunning = useRef(false);
   const submitRunning = useRef(false);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [showAuth, setShowAuth] = useState(false);
+  useEffect(() => {
+    restoreAccount()
+      .then(setAccount)
+      .catch(() => {});
+  }, []);
+  // Projects saved on this phone before accounts existed have no owner.
+  const mine = projects.filter(
+    (p) => !p.owner || p.owner === account?.email,
+  );
+  /** Runs the action when logged in, otherwise shows the login screen. */
+  function guard(action: () => void) {
+    if (account) action();
+    else setShowAuth(true);
+  }
+  async function logOut() {
+    try {
+      await signOut();
+      setMessage("Logged out.");
+    } catch {
+      setMessage("Logged out on this phone.");
+    }
+    setPending(null);
+    setAccount(null);
+  }
   useEffect(() => {
     active.current = true;
     AsyncStorage.getItem(KEY)
@@ -147,7 +175,7 @@ export default function App() {
             const project = await completedProject(pending.origin, job);
             if (stopped) return;
             setProjects((old) => [
-              project,
+              { ...project, owner: pending.owner },
               ...old.filter((p) => p.id !== project.id),
             ]);
             setPending(null);
@@ -209,11 +237,16 @@ export default function App() {
         config.token,
         90000,
       );
-      setPending({ origin: url, id: job.id });
+      setPending({ origin: url, id: job.id, owner: account?.email });
       setMessage(
         "Building your scene. You can leave this screen; progress is saved.",
       );
     } catch (error) {
+      if ((error as { status?: number }).status === 401) {
+        await forgetAccount();
+        setAccount(null);
+        setShowAuth(true);
+      }
       const timedOut = (error as Error).name === "AbortError";
       const detail = timedOut
         ? "The studio took too long to accept this request. Check the Projects tab and backend job list before submitting again."
@@ -233,6 +266,20 @@ export default function App() {
       );
     }
   }
+  if (showAuth)
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <AuthScreen
+          onDone={(user) => {
+            setAccount(user);
+            setShowAuth(false);
+            setMessage(`Logged in as ${user.email}.`);
+          }}
+          onClose={() => setShowAuth(false)}
+        />
+      </SafeAreaProvider>
+    );
   if (viewer)
     return (
       <SafeAreaProvider>
@@ -289,12 +336,12 @@ export default function App() {
                 </View>
                 <Button
                   title="Explore in 3D →"
-                  onPress={() => setViewer(SAMPLE)}
+                  onPress={() => guard(() => setViewer(SAMPLE))}
                 />
                 <Button
                   title="Create your own home"
                   secondary
-                  onPress={() => setTab("Create")}
+                  onPress={() => guard(() => setTab("Create"))}
                 />
                 <Text style={s.sectionTitle}>Made for exploring</Text>
                 <View style={s.featureCard}>
@@ -322,7 +369,7 @@ export default function App() {
                 <Button
                   title="Open marker camera AR →"
                   secondary
-                  onPress={openMarkerAR}
+                  onPress={() => guard(openMarkerAR)}
                 />
               </>
             )}
@@ -359,13 +406,13 @@ export default function App() {
                       : "Generate my building →"
                   }
                   disabled={busy || !!pending || !prompt.trim()}
-                  onPress={() => generate()}
+                  onPress={() => guard(() => generate())}
                 />
                 <Button
                   title="Build backend example · no Groq"
                   secondary
                   disabled={busy || !!pending}
-                  onPress={() => generate(true)}
+                  onPress={() => guard(() => generate(true))}
                 />
                 <Text style={s.muted}>
                   One request builds your brief. You can leave the screen while
@@ -407,7 +454,7 @@ export default function App() {
                   Projects stay on this phone. Generated models load from the
                   same backend; keep that server available.
                 </Text>
-                {[SAMPLE, ...projects].map((project) => (
+                {[SAMPLE, ...mine].map((project) => (
                   <View style={s.note} key={project.id}>
                     <Text style={s.cardTitle}>{project.name}</Text>
                     <Text style={s.muted}>
@@ -417,7 +464,7 @@ export default function App() {
                     </Text>
                     <Button
                       title="Open building →"
-                      onPress={() => setViewer(project)}
+                      onPress={() => guard(() => setViewer(project))}
                     />
                     {project.id !== "sample" && (
                       <Pressable
@@ -449,6 +496,19 @@ export default function App() {
               <>
                 <Text style={s.eyebrow}>03 / SETTINGS</Text>
                 <Text style={s.title}>Your studio.</Text>
+                <View style={s.note}>
+                  <Text style={s.cardTitle}>Account</Text>
+                  <Text style={s.body}>
+                    {account
+                      ? `${account.email} · ${account.plan} plan`
+                      : "Log in to design and view homes."}
+                  </Text>
+                  <Button
+                    title={account ? "Log out" : "Log in / Sign up"}
+                    secondary={!!account}
+                    onPress={account ? logOut : () => setShowAuth(true)}
+                  />
+                </View>
                 <View style={s.note}>
                   <Text style={s.cardTitle}>Native AR requirements</Text>
                   <Text style={s.body}>

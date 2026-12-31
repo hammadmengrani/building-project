@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import type { StudioConfig, UploadImage } from "@/lib/studio/types";
+import { requireLogin } from "@/lib/studio/session";
 
 type Props = {
   config: StudioConfig | null;
@@ -44,6 +45,9 @@ export default function Landing({
   onLoadExample,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const pickFile = () => {
+    if (requireLogin()) inputRef.current?.click();
+  };
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
   const connection = configError
@@ -75,7 +79,7 @@ export default function Landing({
           <a href="#home" aria-current="page" className="atelier-nav flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[11px] font-semibold">
             <House size={15} /> Home
           </a>
-          <button type="button" onClick={() => inputRef.current?.click()} className="atelier-nav flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[11px] font-medium">
+          <button type="button" onClick={pickFile} className="atelier-nav flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[11px] font-medium">
             <FileImage size={15} /> Upload a plan
           </button>
           <button type="button" onClick={onLoadExample} disabled={busy} className="atelier-nav flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[11px] font-medium">
@@ -121,7 +125,8 @@ export default function Landing({
                 onSubmit={(event) => {
                   event.preventDefault();
                   const text = promptRef.current?.value.trim() || "";
-                  if (upload || text) {
+                  // Checked before clearing, so a visitor keeps what they typed.
+                  if ((upload || text) && requireLogin()) {
                     if (promptRef.current) promptRef.current.value = "";
                     onSubmit(text);
                   }
@@ -150,7 +155,7 @@ export default function Landing({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/80 px-1 pt-2">
                   <div className="flex items-center gap-2">
                     <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) onAttach(file); event.target.value = ""; }} />
-                    <button type="button" disabled={busy} onClick={() => inputRef.current?.click()} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-2 text-[10px] font-medium text-ink transition hover:bg-raised"><Upload size={13} /> Upload floor plan</button>
+                    <button type="button" disabled={busy} onClick={pickFile} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-2 text-[10px] font-medium text-ink transition hover:bg-raised"><Upload size={13} /> Upload floor plan</button>
                     <button type="button" disabled={busy} onClick={onLoadExample} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-2 text-[10px] font-medium text-ink transition hover:bg-raised"><Layers2 size={13} /> Load example</button>
                   </div>
                   <button type="submit" disabled={busy} className={`inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-accent-strong ${busy ? "busy-pulse" : ""}`}>
